@@ -1,0 +1,7 @@
+<!doctype html>
+<html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>SPX GEX Dashboard</title><link rel="stylesheet" href="style.css"><script defer src="app.js"></script></head>
+<body><main><header><p class="eyebrow">SPX · OPTIONS</p><h1>GEX &amp; Delta Flow</h1><p>Phổ theo strike · dữ liệu từ snapshot của bạn</p></header>
+<section class="toolbar"><label>Phổ bên phải <select id="mode"><option value="gex">0DTE GEX</option><option value="flow">0DTE Δ Flow</option></select></label><label>Phạm vi <select id="range"><option value="1">±1%</option><option value="3">±3%</option><option value="5" selected>±5%</option><option value="0">Toàn bộ</option></select></label><label class="upload">Nạp snapshot JSON <input id="files" type="file" accept=".json,application/json" multiple></label></section>
+<p id="message" role="status">Chưa có dữ liệu. Chọn tệp JSON để hiển thị phổ.</p>
+<section class="grid"><article><h2>SPX GEX · 5DTE</h2><p id="left-meta">Chưa có snapshot</p><div class="plot" id="left"></div></article><article><h2 id="right-title">SPX GEX · 0DTE</h2><p id="right-meta">Chưa có snapshot</p><div class="plot" id="right"></div></article></section>
+<footer>GEX tính theo USD trên biến động 1%. Δ Flow tính theo USD trên một điểm chỉ số. Dữ liệu chỉ được nạp trong trình duyệt. Bản này chưa kết nối Tradytics live.</footer></main></body></html>
