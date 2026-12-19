@@ -15,7 +15,7 @@ export function mountGex0dteCompare(field) {
  function stamp(s){return s?new Date(s.snapshotAt).toLocaleString('vi-VN',{timeZone:'Asia/Ho_Chi_Minh'}):'chưa có dữ liệu';}
  function publish(){
   left.textContent='SPX GEX 5DTE · '+stamp(cache.left);
-  status.textContent=(mode.value==='gex'?'SPX GEX 0DTE':'SPX Δ Flow 0DTE')+' · '+stamp(cache[mode.value]);
+  status.textContent=(mode.value==='gex'?'SPX GEX 0DTE':'SPX Δ Flow 0DTE')+' · '+stamp(cache[mode.value])+(cache[mode.value]?.partial?' · Dữ liệu một phần':'');
   globalThis.dispatchEvent(new CustomEvent('netflow:gex-0dte-pair',{detail:{pair:{mode:mode.value,spx5dte:cache.left,spx0dte:cache.gex,spxDeltaFlow:cache.flow},rangePct:Number(range.value)}}));
  }
  q('.profile-refresh').onclick=()=>q('.profile-files').click();
