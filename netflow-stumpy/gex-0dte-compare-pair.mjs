@@ -1,5 +1,5 @@
 import {schedulePreview} from './gex-local-schedule.mjs?v=local1';
-import {fetchSelectedGex,fetchSelectedFlow} from './gex-manual-api.mjs?v=2';
+import {fetchSelectedGex,fetchSelectedFlow} from './gex-manual-api.mjs?v=3';
 export function mountGex0dteCompare(field) {
  const section=document.createElement('section');
  section.className='gex-0dte-compare';
