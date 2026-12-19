@@ -1,0 +1,267 @@
+#chart{height:820px}
+#strength-composite{min-width:42px;text-align:center;border-style:dashed!important}
+#live-indicator{position:static;display:inline-flex;align-items:center;align-self:center;padding:4px 8px;border:1px solid currentColor;border-radius:999px;background:rgba(14,23,38,.9);pointer-events:none;font-size:10px;font-weight:800;line-height:1;letter-spacing:.35px;white-space:nowrap}#live-indicator.live{color:#1ae0a3}#live-indicator.offline{color:#ff4d70}
+
+@media(max-width:650px){body:not(.chart-fullscreen) .chart-card #chart{height:min(760px,76svh);min-height:560px}main{padding-left:max(10px,env(safe-area-inset-left));padding-right:max(10px,env(safe-area-inset-right))}#strength-readout{right:58px;font-size:10px}#strength-readout span{padding:2px 5px}#pivot-zone-readout{right:58px;top:40px;max-width:calc(100% - 70px);padding:3px 6px;font-size:9px;line-height:1.25}#pivot-zone-readout .zone-heading{display:none}#pivot-zone-readout .zone-line{white-space:normal;overflow:visible;text-overflow:clip}#pivot-zone-readout .zone-stats{display:block}#live-indicator{padding:5px 8px;font-size:9px}}
+@media(max-width:900px) and (orientation:landscape){.chart-card:fullscreen .chart-head,.chart-card.fullscreen-fallback .chart-head{padding-top:max(6px,env(safe-area-inset-top));padding-left:max(8px,env(safe-area-inset-left));padding-right:max(8px,env(safe-area-inset-right))}.chart-card:fullscreen #chart,.chart-card.fullscreen-fallback #chart{min-height:0;height:auto}}
+
+/* Indicator configuration and long notes stay outside the fullscreen element. */
+.chart-indicator-tools{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;font-size:12px}
+.chart-indicator-tools label{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
+.chart-indicator-tools select,.chart-indicator-tools button{font-size:12px;padding:6px 9px;max-width:100%}
+#chart-notes{margin:12px 0;color:#9db5cd}#chart-notes .hint{padding:12px 0}#chart-notes #tooltip{padding:10px 0;min-height:0}
+.chart-card:fullscreen #strength-box-status,.chart-card.fullscreen-fallback #strength-box-status,.chart-card:fullscreen #strength-box-codes,.chart-card.fullscreen-fallback #strength-box-codes{display:none!important}
+
+
+/* Daily packets mapped into a causal weekly trend state. */
+.weekly-trend-map{margin:14px 0;padding:16px;border:1px solid #243a52;border-radius:14px;background:linear-gradient(145deg,rgba(16,34,54,.97),rgba(9,22,37,.97));color:#e8f1fb}
+.weekly-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:16px}.weekly-heading h2{margin:2px 0 3px;font-size:20px}.weekly-heading p{margin:0;color:#91a6be;font-size:12px}.weekly-heading>a{padding:7px 10px;border:1px solid #314b66;border-radius:8px;color:#c9d8e8;text-decoration:none;white-space:nowrap}
+.weekly-summary{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px;margin:13px 0 10px}.weekly-summary article{min-height:94px;padding:12px;border:1px solid #20364e;border-radius:11px;background:rgba(4,13,23,.42)}.weekly-summary small{display:block;color:#8ea5bd;font-size:10px;font-weight:800;letter-spacing:.1em}.weekly-summary strong{display:block;margin:4px 0;font-size:22px;font-style:normal}.weekly-summary span,.weekly-summary em{display:block;color:#9db1c6;font-size:11px;font-style:normal}.weekly-summary .up{color:#28d6a2}.weekly-summary .down{color:#ff6685}.weekly-summary .wait{color:#f6c85f}
+.weekly-days{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:8px}.weekly-day{position:relative;min-height:76px;padding:9px 10px;border:1px solid #31445a;border-radius:9px;background:#0b1725}.weekly-day small,.weekly-day span{display:block;color:#8da3ba;font-size:10px}.weekly-day b{display:block;margin:2px 0;font-size:16px}.weekly-day.up{border-color:#277a69;background:linear-gradient(180deg,rgba(40,214,162,.13),rgba(11,23,37,.8))}.weekly-day.up b{color:#28d6a2}.weekly-day.down{border-color:#814356;background:linear-gradient(180deg,rgba(255,102,133,.13),rgba(11,23,37,.8))}.weekly-day.down b{color:#ff6685}.weekly-day.wait b{color:#f6c85f}.weekly-day.preview{border-style:dashed}.weekly-day em{position:absolute;right:6px;top:6px;color:#f6c85f;font-size:8px;font-style:normal;font-weight:800}.weekly-note{margin:9px 0 0;color:#8298af;font-size:11px;line-height:1.5}
+@media(max-width:850px){.weekly-summary{grid-template-columns:repeat(2,minmax(0,1fr))}.weekly-days{grid-template-columns:repeat(7,minmax(72px,1fr));overflow-x:auto}.weekly-heading{display:block}.weekly-heading>a{display:inline-block;margin-top:9px}}
+@media(max-width:480px){.weekly-trend-map{padding:11px}.weekly-summary article{padding:9px}.weekly-summary strong{font-size:18px}}
+
+
+#weekly-day-chart-label{position:absolute;z-index:7;top:8px;right:58px;max-width:calc(100% - 78px);padding:5px 9px;border:1px solid #4e596b;border-radius:6px;background:rgba(14,23,38,.94);box-shadow:0 2px 8px rgba(0,0,0,.25);pointer-events:auto;cursor:help;text-align:right;font-size:10px;font-weight:800;line-height:1.25;letter-spacing:.02em;font-variant-numeric:tabular-nums;white-space:nowrap}
+#weekly-day-chart-label.up{border-color:rgba(26,224,163,.62);color:#1ae0a3}#weekly-day-chart-label.down{border-color:rgba(255,77,112,.62);color:#ff4d70}#weekly-day-chart-label.wait{border-color:rgba(246,200,95,.58);color:#f6c85f}#weekly-day-chart-label.preview{border-style:dashed}
+
+@media(max-width:650px){#weekly-day-chart-label{right:58px;max-width:calc(100% - 70px);padding:4px 7px;font-size:9px;overflow:hidden;text-overflow:ellipsis}}
+
+/* H1 age follows candle direction; keep the closing clock fully readable. */
+#h1-trend-age-text{font-size:11px;font-weight:800;white-space:normal;text-align:right}
+#h1-trend-age-readout.up{color:#46e6af;border-color:#299d77}
+#h1-trend-age-readout.down{color:#ff8299;border-color:#bd526b}
+#h1-trend-age-readout.wait{color:#c6d1df;border-color:#66778c}
+#h1-candle-countdown{display:block;flex-shrink:0;padding:2px 6px;border:1px solid #65768c;border-radius:4px;background:#23344b;color:#fff;font-size:12px;font-weight:800;letter-spacing:.02em;white-space:nowrap;line-height:1.3;font-variant-numeric:tabular-nums}
+#h1-candle-countdown[hidden]{display:none}
+@media(max-width:650px){#h1-trend-age-text{font-size:10px}#h1-candle-countdown{font-size:11px;padding:2px 5px}}
+
+.volatility-quotes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-bottom:12px}.volatility-quotes article{padding:12px;border:1px solid #344b64;border-radius:10px;background:#0d1a2a;display:flex;flex-direction:column;gap:5px}.volatility-quotes a{color:#c9d8e8;font-weight:800}.volatility-quotes strong{font-size:25px;color:#e6eef9}.volatility-quotes span{font-size:12px;color:#aac3d7}.volatility-quotes small{font-size:11px;color:#9cb2c8;line-height:1.4}.volatility-quotes [data-state=stale] small{color:#f6c85f}.volatility-quotes p{grid-column:1/-1;margin:0;color:#92a9c1;font-size:11px;line-height:1.5}.volatility-quotes button{justify-self:start;font-size:12px}@media(max-width:480px){.volatility-quotes{grid-template-columns:1fr}.volatility-quotes strong{font-size:22px}}
+/* Slightly larger watchlist and Forex calendar text. */
+.market-watchlist summary>span{font-size:17px}.market-watchlist summary small,.market-watchlist .watchlist-symbols a,.market-watchlist .market-watchlist-note{font-size:12px}.market-watchlist iframe{zoom:1.1;width:calc(100% / 1.1)!important;height:calc(100% / 1.1)!important}.market-watchlist .volatility-quotes a{font-size:16px}.market-watchlist .volatility-quotes strong{font-size:28px}.market-watchlist .volatility-quotes span{font-size:14px}.market-watchlist .volatility-quotes small,.market-watchlist .volatility-quotes p{font-size:12px}
+.calendar-panel .calendar-heading strong{font-size:18px}.calendar-panel .calendar-controls label{font-size:11px}.calendar-panel .calendar-controls select{font-size:12px}.calendar-panel .calendar-status,.calendar-panel .calendar-table-head,.calendar-panel .calendar-foot{font-size:11px}.calendar-panel .calendar-row,.calendar-panel .calendar-title{font-size:12px}.calendar-panel .calendar-row{min-height:36px;line-height:1.4}.calendar-panel .calendar-time b{font-size:13px}.calendar-panel .calendar-time small{font-size:10px}.calendar-panel .calendar-list{max-height:160px}.calendar-panel .calendar-empty{font-size:13px}@media(max-width:650px){.calendar-panel .calendar-list{max-height:195px}.calendar-panel .calendar-title{white-space:normal;overflow-wrap:anywhere}.market-watchlist summary small{font-size:11px}.market-watchlist .volatility-quotes strong{font-size:26px}}
+
+.oi-cvd-readout{margin:8px 0 2px;padding:9px 11px;border:1px solid #2c405a;border-radius:8px;background:#101d30;color:#c8d9ee;font-size:12px;line-height:1.6;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}.oi-cvd-readout[hidden]{display:none}@media(max-width:650px){.oi-cvd-readout{font-size:11px;padding:8px}}
+
+.oi-price-group-badge{position:absolute;top:7px;left:7px;z-index:8;pointer-events:none;display:flex;flex-direction:column;gap:3px;max-width:min(360px,calc(100% - 88px));padding:7px 9px;border:1px solid #48617d;border-radius:7px;background:rgba(10,21,37,.92);color:#d6e4f4;line-height:1.35;font-variant-numeric:tabular-nums}.oi-price-group-badge[hidden]{display:none}.oi-price-group-badge strong{font-size:11px;letter-spacing:.2px}.oi-price-group-badge span{font-size:11px;font-weight:700}.oi-price-group-badge small{font-size:10px;color:#9fb2c9}.oi-price-group-badge[data-state=WAIT] span{color:#a9b6c8}@media(max-width:650px){.oi-price-group-badge{top:5px;left:5px;gap:2px;padding:4px 6px;max-width:min(272px,calc(100% - 72px));box-sizing:border-box;line-height:1.35;border-radius:5px;overflow-wrap:anywhere}.oi-price-group-badge span{font-size:10.5px;font-weight:700}.oi-price-group-badge small{font-size:10px;line-height:1.35}}
+
+.oi-price-group-badge[data-confirmation=confirmed] .oi-region-confirmation{color:#35dda9}.oi-price-group-badge[data-confirmation=conflict] .oi-region-confirmation{color:#ffb578}.oi-price-group-badge[data-confirmation=mixed] .oi-region-confirmation{color:#dfce87}
+
+/* Keep the daily CVD/OI explanation out of Full chart in both fullscreen modes. */
+.chart-card:fullscreen #oi-cvd-readout,
+.chart-card.fullscreen-fallback #oi-cvd-readout{display:none!important}
+
+/* Keep both labels readable, with natural wrapping and all content intact. */
+#h1-cvd-status-row{position:absolute;z-index:8;right:58px;top:10px;width:min(520px,calc(100% - 70px));display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:5px;align-items:stretch;pointer-events:none}
+#h1-cvd-status-row[hidden]{display:none}
+#h1-cvd-status-row>.oi-price-group-badge,#h1-cvd-status-row>#h1-trend-age-readout{position:static;inset:auto;min-width:0;max-width:none;height:auto;max-height:none;box-sizing:border-box;margin:0;box-shadow:none;overflow:visible;white-space:normal;word-break:normal;overflow-wrap:break-word}
+#h1-cvd-status-row>.oi-price-group-badge{gap:3px;padding:5px 7px;line-height:1.35;justify-content:center;border-radius:5px}
+#h1-cvd-status-row .oi-price-group-badge span{font-size:12px;line-height:1.35;white-space:normal}
+#h1-cvd-status-row .oi-price-group-badge small{font-size:11px;line-height:1.35;white-space:normal}
+#h1-cvd-status-row>#h1-trend-age-readout{padding:5px 7px;border-radius:5px;justify-content:center;gap:3px}
+#h1-cvd-status-row #h1-trend-age-text{font-size:12px;line-height:1.35;white-space:normal}
+#h1-cvd-status-row #h1-candle-countdown{font-size:13px}
+#h1-cvd-status-row[data-has-h1=false],#h1-cvd-status-row[data-has-cvd=false]{grid-template-columns:minmax(0,1fr);width:min(310px,calc(100% - 70px))}
+@media(max-width:650px){#h1-cvd-status-row{width:calc(100% - 66px);gap:4px}#h1-cvd-status-row>.oi-price-group-badge,#h1-cvd-status-row>#h1-trend-age-readout{padding:4px 5px}#h1-cvd-status-row .oi-price-group-badge span{font-size:11.5px}#h1-cvd-status-row .oi-price-group-badge small{font-size:11px}#h1-cvd-status-row #h1-trend-age-text{font-size:11px}#h1-cvd-status-row #h1-candle-countdown{font-size:12px;padding:2px 5px}}
+
+/* Float controls over the chart so candles continue behind their transparent background. */
+.chart-card{position:relative}
+.chart-card .chart-head{position:absolute;inset:0 58px auto 0;z-index:12;background:transparent;padding:6px 8px;pointer-events:none}
+.chart-card .chart-actions{min-width:0;max-width:100%;display:flex;align-items:center;gap:5px;overflow-x:auto;scrollbar-width:thin;pointer-events:auto;background:transparent}
+.chart-card .chart-actions>*{flex:0 0 auto}
+.chart-card .chart-actions button,.chart-card #live-indicator{background:rgba(8,14,24,.16);text-shadow:0 1px 3px #080e18}
+.chart-card #spyusdt-session-change{margin:0;display:inline-flex;align-items:center;align-self:center;padding:4px 8px;border:1px solid #7890a8;border-radius:999px;background:rgba(8,14,24,.32);color:#c9d8e8;font-size:11px;font-weight:900;font-variant-numeric:tabular-nums;letter-spacing:.25px;white-space:normal}
+.chart-card #spyusdt-session-change[hidden]{display:none}
+.chart-card #spyusdt-session-change.up{color:#1ae0a3;border-color:#2f806a}
+.chart-card #spyusdt-session-change.down{color:#ff7891;border-color:#9d4558}
+.chart-card #spyusdt-session-change.flat{color:#c9d8e8}
+.chart-card #spyusdt-session-change.warning{border-color:#ffb347;background:rgba(126,53,12,.72);color:#ffd49a;box-shadow:0 0 0 1px rgba(255,179,71,.3),0 0 12px rgba(255,116,46,.32)}
+.chart-card .chart-head .toggles{pointer-events:auto;background:transparent}
+.chart-card:fullscreen .chart-head,.chart-card.fullscreen-fallback .chart-head{position:absolute;padding:6px 8px}
+.chart-card:fullscreen #chart,.chart-card.fullscreen-fallback #chart{height:100%;width:100%}
+@media(max-width:650px){.chart-card .chart-head{padding:4px;gap:4px}.chart-card .chart-actions{margin-left:0;gap:4px}.chart-card .chart-actions button{font-size:11px;padding:4px 6px}.chart-card #spyusdt-session-change{font-size:10px}}
+
+/* Three compact CVD/OI lines; full group details stay in the native tooltip. */
+#h1-cvd-status-row>.oi-price-group-badge{pointer-events:auto;gap:2px}
+#h1-cvd-status-row .oi-price-group-badge>span,#h1-cvd-status-row .oi-price-group-badge>small{display:block;white-space:nowrap;overflow-wrap:normal;word-break:normal;line-height:1.3}
+
+#h1-cvd-status-row .oi-price-group-badge[data-current-oi=stale]>span{color:#e9bf7d}
+@media(max-width:650px){
+ #h1-cvd-status-row{grid-template-columns:minmax(0,1.8fr) minmax(82px,1fr)}
+ #h1-cvd-status-row .oi-price-group-badge>span{font-size:11.5px}
+ #h1-cvd-status-row .oi-price-group-badge>small{font-size:11px}
+}
+@media(max-width:350px){
+ #h1-cvd-status-row{right:52px;width:calc(100% - 58px);grid-template-columns:minmax(0,1fr) 82px}
+ #h1-cvd-status-row .oi-price-group-badge>small{font-size:10px}
+}
+
+/* Keep reaction beside the existing state, without adding a fourth line. */
+#h1-cvd-status-row .oi-price-group-badge>span{font-size:11.5px;letter-spacing:-.15px}
+@media(max-width:650px){
+ #h1-cvd-status-row{grid-template-columns:minmax(0,1fr) 82px}
+ #h1-cvd-status-row .oi-price-group-badge>span{font-size:10px;letter-spacing:-.25px}
+}
+@media(max-width:350px){#h1-cvd-status-row .oi-price-group-badge>span{font-size:9px}}
+
+/* Stabilized CVD border; OI warnings stay in the text instead of flashing the frame. */
+.oi-price-group-badge{transition:border-color .6s ease}
+.oi-price-group-badge[data-border-state=buy]{border-color:#4b99f5}
+.oi-price-group-badge[data-border-state=sell]{border-color:#9c75ea}
+.oi-price-group-badge[data-border-state=neutral]{border-color:#48617d}
+@media(prefers-reduced-motion:reduce){.oi-price-group-badge{transition:none}}
+
+/* Make pane explanations reachable with the pointer and keyboard. */
+#composite-flow-fixed,#spy-volume-fixed{pointer-events:auto;cursor:help;user-select:text}
+#composite-flow-fixed:focus-visible,#spy-volume-fixed:focus-visible{outline:2px solid #7db8e8;outline-offset:2px}
+
+/* Signed H1 evidence histogram on price pane, time-aligned to the H1 strip. */
+#h1-score-histogram{position:absolute;left:0;z-index:5;pointer-events:none;overflow:hidden;font-variant-numeric:tabular-nums}
+#h1-score-histogram[hidden]{display:none}
+#h1-score-histogram .h1-score-heading{position:absolute;left:8px;top:0;padding:1px 4px;border-radius:3px;font:10px/14px system-ui;color:#9fb4ca;background:rgba(9,18,31,.76);pointer-events:auto;cursor:help}
+#h1-score-histogram .h1-score-zero{position:absolute;left:0;right:0;height:1px;background:rgba(156,178,204,.36)}
+#h1-score-histogram .h1-score-zero-label{position:absolute;right:4px;top:-7px;font:10px/14px system-ui;color:#a1b6cd;background:#0e1726}
+#h1-score-histogram .h1-score-bar{position:absolute;box-sizing:border-box;pointer-events:auto;cursor:help;border-radius:2px;background:rgba(143,159,179,.7);color:#aebdcc}
+#h1-score-histogram .h1-score-bar[data-direction=up]{background:rgba(26,224,163,.64);color:#49e5b4}
+#h1-score-histogram .h1-score-bar[data-direction=down]{background:rgba(255,77,112,.66);color:#ff7994}
+#h1-score-histogram .h1-score-bar[data-direction=missing]{background:transparent;border-top:1px dashed #9aabc0}
+#h1-score-histogram .h1-score-bar[data-status=PARTIAL]{opacity:.72;border:1px dashed currentColor}
+#h1-score-histogram .h1-score-bar[data-conflict=true]{outline:1px solid #e5bb69;outline-offset:1px}
+#h1-score-histogram .h1-score-bar:focus-visible{outline:2px solid #85bfff;outline-offset:2px}
+#h1-score-histogram .h1-score-bar>span{position:absolute;left:50%;bottom:calc(100% + 2px);transform:translateX(-50%);font:700 11px/13px system-ui;white-space:nowrap;text-shadow:0 1px 3px #07111e}
+#h1-score-histogram .h1-score-bar[data-direction=down]>span,#h1-score-histogram .h1-score-bar[data-direction=neutral]>span,#h1-score-histogram .h1-score-bar[data-direction=missing]>span{top:calc(100% + 2px);bottom:auto}
+@media(max-width:650px){#h1-score-histogram .h1-score-heading{font-size:9px}#h1-score-histogram .h1-score-bar>span{font-size:10px}}
+
+/* Two compact stacked labels: H1 above Composite CVD/OI. */
+#h1-cvd-status-row{display:flex;flex-direction:column;align-items:stretch;gap:4px;width:min(420px,calc(100% - 70px))}
+#h1-cvd-status-row>#h1-trend-age-readout{order:0;display:flex;flex-direction:row;align-items:center;justify-content:space-between;gap:8px;width:100%;padding:4px 7px}
+#h1-cvd-status-row>.oi-price-group-badge{order:1;display:flex;flex-direction:row;flex-wrap:wrap;align-items:center;justify-content:flex-start;gap:2px 9px;width:100%;padding:4px 7px}
+#h1-cvd-status-row #h1-trend-age-text{min-width:0;flex:1;text-align:left;font-size:11.5px;line-height:1.35;white-space:normal}
+#h1-cvd-status-row #h1-candle-countdown{flex:0 0 auto;font-size:12px}
+#h1-cvd-status-row>.oi-price-group-badge>span,#h1-cvd-status-row>.oi-price-group-badge>small{display:inline;min-width:0;white-space:normal;overflow-wrap:break-word;word-break:normal;font-size:11px;line-height:1.4;letter-spacing:normal}
+#h1-cvd-status-row>.oi-price-group-badge>span{font-weight:800}
+@media(max-width:650px){
+ #h1-cvd-status-row{right:52px;width:min(360px,calc(100% - 58px));gap:3px}
+ #h1-cvd-status-row>#h1-trend-age-readout,#h1-cvd-status-row>.oi-price-group-badge{padding:4px 6px}
+ #h1-cvd-status-row #h1-trend-age-text{font-size:11px}
+ #h1-cvd-status-row>.oi-price-group-badge>span,#h1-cvd-status-row>.oi-price-group-badge>small{font-size:11px}
+}
+
+#h1-cvd-status-row>#h1-trend-age-readout[hidden],#h1-cvd-status-row>.oi-price-group-badge[hidden]{display:none}
+
+#h1-score-histogram .h1-score-bar[data-status=PREVIEW]{opacity:.78;border:1px dashed currentColor}
+
+
+#h1-cvd-status-row>.oi-price-group-badge{display:block!important;white-space:nowrap!important;overflow:hidden!important;text-overflow:ellipsis;overflow-wrap:normal!important;word-break:normal;font-size:11px;line-height:1.4}
+#h1-cvd-status-row>.oi-price-group-badge[hidden]{display:none!important}
+
+/* Settings are available only outside Full chart. */
+.chart-card .chart-head{position:relative}
+.chart-card:fullscreen .chart-head,.chart-card.fullscreen-fallback .chart-head{position:absolute}
+#chart-settings{position:static;flex:0 0 auto}
+#chart-settings>summary{list-style:disclosure-closed;cursor:pointer;color:#d6e4f4;background:#142338;border:1px solid #38546e;border-radius:5px;padding:6px 10px;font:600 12px/1.4 system-ui;white-space:nowrap}
+#chart-settings[open]>summary{list-style:disclosure-open}
+#chart-settings-panel{position:absolute;z-index:40;top:100%;left:8px;right:8px;max-height:min(60svh,420px);overflow-y:auto;overscroll-behavior:contain;padding:10px;box-sizing:border-box;background:#0f1c2d;border:1px solid #38546e;border-radius:6px;box-shadow:0 8px 24px rgba(0,0,0,.35)}
+#chart-settings:not([open])>#chart-settings-panel{display:none}
+#chart-settings-panel .chart-options{margin:0;padding:5px 0}
+#chart-settings-panel .chart-indicator-tools{margin-top:8px;border-top:1px solid #38546e}
+
+.chart-head:has(#chart-settings[open]){z-index:50}
+
+/* Settings toolbar stays outside the chart in normal view. */
+#chart-settings{position:relative;display:block;flex:none;width:fit-content;margin:8px 0 8px auto;z-index:60}
+#chart-settings-panel{left:auto;right:0;top:calc(100% + 6px);width:min(960px,calc(100vw - 24px))}
+body.chart-fullscreen #chart-settings{display:none!important}
+body.chart-fullscreen .chart-card.fullscreen-fallback{inset:0;height:100dvh;width:100vw}
+
+body.chart-fullscreen::before{display:none}
+
+/* OI arrow and percentage precede the H1 box readout on one line. */
+#h1-cvd-status-row>#h1-trend-age-readout{flex-wrap:nowrap;overflow:hidden;white-space:nowrap}
+#h1-cvd-status-row #h1-oi-status{display:inline-flex;gap:3px;flex:0 0 auto;white-space:nowrap;font-size:12px;font-weight:600;color:#d6e4f4}
+#h1-cvd-status-row #h1-oi-percent[data-tone=up]{color:#46e6af}
+#h1-cvd-status-row #h1-oi-percent[data-tone=down]{color:#ff8299}
+#h1-cvd-status-row #h1-trend-age-text{flex:0 1 auto;white-space:normal;overflow:visible;text-overflow:clip}
+#h1-cvd-status-row #h1-candle-countdown{white-space:nowrap}
+
+/* Keep chart controls above the price pane and readouts with their own pane. */
+.chart-card:fullscreen .chart-head,.chart-card.fullscreen-fallback .chart-head{
+  position:relative;inset:auto;justify-content:flex-start;background:#111c2b;
+  border-bottom:1px solid #28394d;
+}
+.chart-card:fullscreen #chart,.chart-card.fullscreen-fallback #chart{height:auto;min-height:0}
+.chart-card .chart-actions{margin-left:0;gap:5px;overscroll-behavior-x:contain}
+.chart-card .chart-actions #fullscreen{position:sticky;left:0;z-index:2;background:#19283b;text-shadow:none}
+.chart-card .chart-actions #gpt-pattern-button{
+  position:static;color:#c9e9e1;background:#172a38;border-color:#3a645f;
+  padding:5px 8px;font:inherit;font-size:11px;white-space:nowrap;
+}
+.chart-card .chart-actions #pivot-zone-readout{
+  display:flex;gap:4px;align-items:center;margin-left:3px;padding-left:7px;border-left:1px solid #35475c;
+}
+.chart-card .chart-actions #pivot-zone-readout[hidden]{display:none}
+#pivot-zone-readout button{min-height:26px;padding:3px 6px;font-size:10px;white-space:nowrap;font-variant-numeric:tabular-nums}
+#pivot-zone-readout button:not(:disabled)[data-side=resistance]{color:#ffc28a;border-color:#725237}
+#pivot-zone-readout button:not(:disabled)[data-side=support]{color:#96dbff;border-color:#41657c}
+#pivot-zone-readout button[data-locked=true]::before{content:'●';font-size:7px;margin-right:4px;vertical-align:1px}
+
+.pane-legend{
+  position:absolute;z-index:7;left:7px;right:65px;display:flex;align-items:center;gap:4px;
+  min-width:0;pointer-events:none;font-variant-numeric:tabular-nums;
+}
+.pane-legend .pane-fixed-readout,.pane-legend #strength-readout span{
+  position:static;transform:none;flex:0 0 auto;padding:2px 5px;border-radius:4px;
+  border:1px solid #40536a;background:#111d2b;box-shadow:none;font-size:10px;line-height:14px;
+}
+.pane-legend .pane-marker-status{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;pointer-events:auto}
+.pane-legend [hidden]{display:none!important}
+.pane-legend #strength-readout{position:static;inset:auto;min-width:0;gap:3px;white-space:nowrap}
+.pane-legend #strength-readout span{display:inline-block}
+.pane-legend #h1-score-line-readout{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
+#h1-cvd-status-row{width:max-content;max-width:calc(100% - 70px)}
+#h1-cvd-status-row>#h1-trend-age-readout{
+  box-sizing:border-box;gap:7px;padding:3px 6px;background:#111d2b;
+  border:1px solid #40536a;border-radius:4px;font-variant-numeric:tabular-nums;
+}
+#h1-cvd-status-row #h1-trend-age-text{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#h1-cvd-status-row #h1-oi-status{font-size:10px}
+#h1-cvd-status-row #h1-candle-countdown{flex:0 0 auto;min-width:104px;padding:4px 8px;border:1px solid #79c9ff;border-radius:6px;background:#0b3551;color:#fff;font-size:14px;font-weight:900;line-height:1.2;letter-spacing:.02em;text-align:center;box-shadow:0 0 0 1px rgba(121,201,255,.18);font-variant-numeric:tabular-nums}
+@media(max-width:650px){#h1-cvd-status-row #h1-candle-countdown{min-width:95px;padding:4px 6px;font-size:13px}}
+@media(max-width:650px){
+  .chart-card .chart-actions #fullscreen{min-height:32px}
+  .pane-legend{left:5px;gap:3px}
+  .pane-legend .pane-fixed-readout,.pane-legend #strength-readout span{font-size:9px;padding-inline:4px}
+}
+
+/* Make the OI percentage in the H1 preview readout easier to read. */
+#h1-cvd-status-row #h1-oi-percent{font-size:14px}
+@media(max-width:650px){#h1-cvd-status-row #h1-oi-percent{font-size:12px}}
+
+/* Keep H1 readable above the OI band with a light, state-colored backdrop. */
+#h1-cvd-status-row>#h1-trend-age-readout{
+  background:rgba(12,24,39,.18);border-color:rgba(128,151,178,.40);
+  box-shadow:none;backdrop-filter:none;text-shadow:0 1px 2px #080e18;
+}
+#h1-cvd-status-row>#h1-trend-age-readout.up{color:#69efc0;border-color:rgba(70,230,175,.48)}
+#h1-cvd-status-row>#h1-trend-age-readout.down{color:#ff93a9;border-color:rgba(255,130,153,.48)}
+#h1-cvd-status-row>#h1-trend-age-readout.wait{color:#c6d1df;border-color:rgba(128,151,178,.40)}
+#h1-cvd-status-row #h1-candle-countdown{
+  min-width:0;padding:2px 5px;font-size:12px;border-color:rgba(144,194,230,.35);
+  background:rgba(17,42,62,.22);color:#d9efff;box-shadow:none;
+}
+@media(max-width:650px),(max-width:950px) and (orientation:landscape) and (pointer:coarse){
+  #h1-cvd-status-row{width:260px;gap:2px}
+  #h1-cvd-status-row>#h1-trend-age-readout{
+    display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 7px;
+    padding:3px 5px;line-height:1.2;
+  }
+  #h1-cvd-status-row #h1-oi-status{grid-column:1;grid-row:1;font-size:10.5px}
+  #h1-cvd-status-row #h1-oi-percent{font-size:12px}
+  #h1-cvd-status-row #h1-candle-countdown{
+    grid-column:2;grid-row:1;min-width:0;padding:1px 4px;font-size:11.5px;
+  }
+  #h1-cvd-status-row #h1-trend-age-text{
+    grid-column:1/-1;grid-row:2;font-size:10.5px;line-height:1.25;
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  }
+}

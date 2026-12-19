@@ -1,0 +1,36 @@
+export function mountGex0dteCompare(field) {
+ const section=document.createElement('section');
+ section.className='gex-0dte-compare';
+ section.innerHTML='<h3>Phổ SPX</h3><label>Phổ bên phải<select class="profile-mode"><option value="gex">0DTE GEX · SPX</option><option value="flow">0DTE Δ Flow · SPX</option></select></label><label>Phạm vi<select class="profile-range"><option value="1">±1%</option><option value="2">±2%</option><option value="5" selected>±5%</option><option value="0">Toàn bộ</option></select></label><label>Nạp JSON từ máy<input class="profile-files" type="file" accept=".json,application/json" multiple></label><button type="button" class="profile-save">Lưu phổ đang chọn</button><button type="button" class="profile-restore">Khôi phục phổ đã lưu</button><small class="profile-left-status"></small><small class="profile-status" role="status"></small><small>Dữ liệu nhập được giữ trên trình duyệt. SPX quy đổi xấp xỉ theo tỷ lệ 10:1 trên trục SPYUSDT.</small>';
+ const style=document.createElement('style');
+ style.textContent='.gex-0dte-compare{padding:10px;border:1px solid #496178;border-radius:7px;background:#101a27;margin:8px 0}.gex-0dte-compare small{display:block;font-size:11px;line-height:1.45;color:#bac7d5;margin:6px 0}.gex-0dte-compare select,.gex-0dte-compare button,.gex-0dte-compare input{width:100%;min-height:36px;margin:4px 0}';
+ section.append(style);field.prepend(section);
+ const q=s=>section.querySelector(s),mode=q('.profile-mode'),range=q('.profile-range'),status=q('.profile-status'),left=q('.profile-left-status'),cache={};
+ const savedKey='netflow:local-spx-pair:saved:v1';
+ function normalize(s) {
+  if(!s || s.symbol!=='SPX' || !Number.isFinite(s.spot) || s.spot<=0 || !Number.isFinite(Date.parse(s.snapshotAt)) || !Array.isArray(s.rows) || !s.rows.length || !s.rows.every(r=>Number.isFinite(r.strike)&&Number.isFinite(r.net))) throw Error('JSON không hợp lệ');
+  if(!((s.greek==='gamma' && [0,5].includes(s.dte)) || (s.greek==='delta_flow' && s.dte===0))) throw Error('Loại phổ không hợp lệ');
+  return {...s,sourceSpot:s.spot,sourceScale:10,mappedSpot:s.spot/10,target:{price:s.spot/10},rows:s.rows.map(r=>({...r,mapped:r.strike/10}))};
+ }
+ function stamp(s){return s?new Date(s.snapshotAt).toLocaleString('vi-VN',{timeZone:'Asia/Ho_Chi_Minh'}):'chưa có dữ liệu';}
+ function publish(){
+  left.textContent='SPX GEX 5DTE · '+stamp(cache.left);
+  status.textContent=(mode.value==='gex'?'SPX GEX 0DTE':'SPX Δ Flow 0DTE')+' · '+stamp(cache[mode.value]);
+  globalThis.dispatchEvent(new CustomEvent('netflow:gex-0dte-pair',{detail:{pair:{mode:mode.value,spx5dte:cache.left,spx0dte:cache.gex,spxDeltaFlow:cache.flow},rangePct:Number(range.value)}}));
+ }
+ q('.profile-files').onchange=async e=>{
+  let loaded=0,failed=0;
+  for(const file of e.target.files){try{const s=normalize(JSON.parse(await file.text()));cache[s.dte===5?'left':s.greek==='gamma'?'gex':'flow']=s;loaded++;}catch{failed++;}}
+  publish();status.textContent+=' · Đã nạp '+loaded+' tệp, lỗi '+failed+'.';e.target.value='';
+ };
+ q('.profile-save').onclick=()=>{
+  try{if(!cache[mode.value])throw Error();localStorage.setItem(savedKey,JSON.stringify({mode:mode.value,range:Number(range.value),left:cache.left,right:cache[mode.value]}));status.textContent='Đã lưu trên trình duyệt.';}catch{status.textContent='Chưa có phổ để lưu hoặc không lưu được.';}
+ };
+ q('.profile-restore').onclick=()=>{
+  try{const s=JSON.parse(localStorage.getItem(savedKey)||'null');if(!s||!['gex','flow'].includes(s.mode))throw Error();
+   const right=normalize(s.right),l=s.left?normalize(s.left):null;mode.value=s.mode;if([0,1,2,5].includes(s.range))range.value=String(s.range);
+   if(l)cache.left=l;cache[mode.value]=right;publish();status.textContent+=' · Đã khôi phục.';
+  }catch{status.textContent='Chưa có bản lưu hợp lệ.';}
+ };
+ mode.onchange=publish;range.onchange=publish;publish();
+}
