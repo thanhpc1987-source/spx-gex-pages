@@ -1,11 +1,13 @@
 export function mountGex0dteCompare(field) {
  const section=document.createElement('section');
  section.className='gex-0dte-compare';
- section.innerHTML='<h3>Phổ bên phải</h3><label>Chọn loại phổ <select class="profile-mode"><option value="gex">0DTE GEX · SPX</option><option value="flow">0DTE Δ Flow · SPX</option></select></label><label>Phạm vi <select class="profile-range"><option value="1">±1%</option><option value="2">±2%</option><option value="5" selected>±5%</option><option value="0">Toàn bộ</option></select></label><input class="profile-files" type="file" accept=".json,application/json" multiple hidden><button type="button" class="profile-refresh">Nạp thủ công hai phổ từ máy</button><button type="button" class="profile-save">Lưu phổ đang chọn</button><button type="button" class="profile-restore">Khôi phục phổ đã lưu</button><small class="profile-left-status"></small><small class="profile-status" role="status" aria-live="polite"></small><small class="profile-schedule">Dữ liệu nhập từ máy và lưu trên trình duyệt.</small><small>SPX quy đổi xấp xỉ theo tỷ lệ 10:1 trên trục SPYUSDT.</small>';
+ section.innerHTML='<h3>Phổ bên phải</h3><label>Chọn loại phổ <select class="profile-mode"><option value="gex">0DTE GEX · SPX</option><option value="flow">0DTE Δ Flow · SPX</option></select></label><label>Phạm vi <select class="profile-range"><option value="1">±1%</option><option value="2">±2%</option><option value="5" selected>±5%</option><option value="0">Toàn bộ</option></select></label><input class="profile-files" type="file" accept=".json,application/json" multiple hidden><button type="button" class="profile-refresh">Nạp thủ công hai phổ từ máy</button><button type="button" class="profile-save">Lưu phổ đang chọn</button><button type="button" class="profile-restore">Khôi phục phổ đã lưu</button><small class="profile-left-status"></small><small class="profile-status" role="status" aria-live="polite"></small><small class="profile-usage">Lượt API Tradytics · chưa xác định</small><small class="profile-schedule">Dữ liệu nhập từ máy và lưu trên trình duyệt.</small><small>SPX quy đổi xấp xỉ theo tỷ lệ 10:1 trên trục SPYUSDT.</small>';
  const style=document.createElement('style');
  style.textContent='.gex-0dte-compare{padding:10px;border:1px solid #496178;border-radius:7px;background:#101a27;margin:8px 0;white-space:normal}.gex-0dte-compare h3{font-size:14px;margin:0 0 8px}.gex-0dte-compare small{display:block;font-size:11px;line-height:1.45;color:#bac7d5;margin:6px 0}.gex-0dte-compare select,.gex-0dte-compare button{width:100%;min-height:36px;margin:4px 0}.gex-0dte-compare .profile-status{color:#ffe4a0}.gex-0dte-compare .profile-schedule{color:#9be9ff}';
  section.append(style);field.prepend(section);
  const q=s=>section.querySelector(s),mode=q('.profile-mode'),range=q('.profile-range'),status=q('.profile-status'),left=q('.profile-left-status'),cache={};
+ const latestKey='netflow:local-spx-pair:latest:v1';
+ try{Object.assign(cache,JSON.parse(localStorage.getItem(latestKey)||'{}'));}catch{}
  const savedKey='netflow:local-spx-pair:saved:v1';
  function normalize(s) {
   if(!s || s.symbol!=='SPX' || !Number.isFinite(s.spot) || s.spot<=0 || !Number.isFinite(Date.parse(s.snapshotAt)) || !Array.isArray(s.rows) || !s.rows.length || !s.rows.every(r=>Number.isFinite(r.strike)&&Number.isFinite(r.net))) throw Error('JSON không hợp lệ');
@@ -14,6 +16,7 @@ export function mountGex0dteCompare(field) {
  }
  function stamp(s){return s?new Date(s.snapshotAt).toLocaleString('vi-VN',{timeZone:'Asia/Ho_Chi_Minh'}):'chưa có dữ liệu';}
  function publish(){
+  try{localStorage.setItem(latestKey,JSON.stringify(cache));}catch{}
   left.textContent='SPX GEX 5DTE · '+stamp(cache.left);
   status.textContent=(mode.value==='gex'?'SPX GEX 0DTE':'SPX Δ Flow 0DTE')+' · '+stamp(cache[mode.value])+(cache[mode.value]?.partial?' · Dữ liệu một phần':'');
   globalThis.dispatchEvent(new CustomEvent('netflow:gex-0dte-pair',{detail:{pair:{mode:mode.value,spx5dte:cache.left,spx0dte:cache.gex,spxDeltaFlow:cache.flow},rangePct:Number(range.value)}}));

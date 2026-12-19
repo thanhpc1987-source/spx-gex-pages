@@ -1,9 +1,9 @@
 # SPX NetFlow
 
-Giao diện biểu đồ NetFlow với GEX 5DTE SPX bên trái và lựa chọn GEX hoặc Delta Flow 0DTE SPX bên phải.
+GitHub Pages hiển thị biểu đồ GEX SPX ≤5DTE bên trái và GEX hoặc Δ Flow SPX 0DTE bên phải.
 
-Mở trang GitHub Pages, chọn “Nạp JSON từ máy” và chọn các tệp phổ JSON đã xuất. Dùng “Lưu phổ đang chọn” để lưu trên trình duyệt và “Khôi phục phổ đã lưu” để mở lại. Dữ liệu nhập chỉ được xử lý trên thiết bị. Bản công khai không chứa dữ liệu Tradytics hoặc khóa API và chưa kết nối dữ liệu Tradytics trực tiếp.
+Chọn **Nạp thủ công hai phổ từ máy** để nhập JSON. Phổ mới nhất được giữ trên trình duyệt. Bản công khai không chứa khóa hoặc dữ liệu Tradytics cá nhân.
 
-Mỗi tệp JSON có các trường `symbol` (SPX), `dte` (0 hoặc 5), `greek` (gamma hoặc delta_flow), `snapshotAt`, `spot` và `rows` gồm các trường `strike` và `net`. Delta Flow dùng DTE 0.
+Website chưa kết nối trực tiếp với Tradytics nên chưa xác định được số lượt API. Kết nối GPT với Tradytics không tự chuyển dữ liệu sang GitHub Pages.
 
-SPX được quy đổi xấp xỉ theo tỷ lệ 10:1 để hiển thị trên trục SPYUSDT.
+Mỗi tệp JSON gồm `symbol`, `dte`, `greek`, `snapshotAt`, `spot` và `rows` với `strike` và `net`. SPX được quy đổi xấp xỉ 10:1 trên trục SPYUSDT.
