@@ -10,7 +10,7 @@ export async function fetchSelectedGex(apiKey,dte,fetcher=fetch){
   let response;
   try{response=await fetcher(url.href,{cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(25000)});}
   catch{throw Error('Không kết nối được Tradytics.');}
-  if(!response.ok)throw Error('Tradytics HTTP '+response.status);
+  if(!response.ok)throw await providerError(response);
   const d=(await response.json()).data;
   if(!d||d.symbol!=='SPX'||d.greek!=='gamma'||d.unit!=='usd_per_1pct_move')
    throw Error('Nguồn trả sai loại GEX.');
@@ -40,7 +40,7 @@ export async function fetchSelectedFlow(apiKey,spot,fetcher=fetch){
   if(cursor)url.searchParams.set('cursor',cursor);
   let res;try{res=await fetcher(url.href,{cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(25000)});}
   catch{throw Error('Không kết nối được Tradytics.');}
-  if(!res.ok)throw Error('Tradytics HTTP '+res.status);
+  if(!res.ok)throw await providerError(res);
   const body=await res.json();
   if(!Array.isArray(body.data))throw Error('Định dạng Flow không hợp lệ.');
   for(const r of body.data){
@@ -60,4 +60,12 @@ export async function fetchSelectedFlow(apiKey,spot,fetcher=fetch){
  if(!bins.size||!latest)throw Error('Chưa có giao dịch SPX 0DTE đủ điều kiện.');
  return {symbol:'SPX',dte:0,greek:'delta_flow',spot,snapshotAt:new Date(latest).toISOString(),
   rows:[...bins].sort((a,b)=>a[0]-b[0]).map(([strike,net])=>({strike,net}))};
+}
+
+async function providerError(response){
+ if(response.status!==429)return Error('Tradytics HTTP '+response.status);
+ let code='';try{code=(await response.json())?.error?.code??'';}catch{}
+ const wait=response.headers.get('Retry-After');
+ const reason=code==='quota_exceeded'?'Hết hạn mức ngày':code==='rate_limited'?'Vượt giới hạn phút':'Đã chạm giới hạn API';
+ return Error('Tradytics HTTP 429 · '+reason+(wait?' · thử lại sau '+wait+' giây.':'.'));
 }
