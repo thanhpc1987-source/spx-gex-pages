@@ -1,9 +1,9 @@
 export function mountGex0dteCompare(field) {
  const section=document.createElement('section');
  section.className='gex-0dte-compare';
- section.innerHTML='<h3>Phổ SPX</h3><label>Phổ bên phải<select class="profile-mode"><option value="gex">0DTE GEX · SPX</option><option value="flow">0DTE Δ Flow · SPX</option></select></label><label>Phạm vi<select class="profile-range"><option value="1">±1%</option><option value="2">±2%</option><option value="5" selected>±5%</option><option value="0">Toàn bộ</option></select></label><label>Nạp JSON từ máy<input class="profile-files" type="file" accept=".json,application/json" multiple></label><button type="button" class="profile-save">Lưu phổ đang chọn</button><button type="button" class="profile-restore">Khôi phục phổ đã lưu</button><small class="profile-left-status"></small><small class="profile-status" role="status"></small><small>Dữ liệu nhập được giữ trên trình duyệt. SPX quy đổi xấp xỉ theo tỷ lệ 10:1 trên trục SPYUSDT.</small>';
+ section.innerHTML='<h3>Phổ bên phải</h3><label>Chọn loại phổ <select class="profile-mode"><option value="gex">0DTE GEX · SPX</option><option value="flow">0DTE Δ Flow · SPX</option></select></label><label>Phạm vi <select class="profile-range"><option value="1">±1%</option><option value="2">±2%</option><option value="5" selected>±5%</option><option value="0">Toàn bộ</option></select></label><input class="profile-files" type="file" accept=".json,application/json" multiple hidden><button type="button" class="profile-refresh">Nạp thủ công hai phổ từ máy</button><button type="button" class="profile-save">Lưu phổ đang chọn</button><button type="button" class="profile-restore">Khôi phục phổ đã lưu</button><small class="profile-left-status"></small><small class="profile-status" role="status" aria-live="polite"></small><small class="profile-schedule">Dữ liệu nhập từ máy và lưu trên trình duyệt.</small><small>SPX quy đổi xấp xỉ theo tỷ lệ 10:1 trên trục SPYUSDT.</small>';
  const style=document.createElement('style');
- style.textContent='.gex-0dte-compare{padding:10px;border:1px solid #496178;border-radius:7px;background:#101a27;margin:8px 0}.gex-0dte-compare small{display:block;font-size:11px;line-height:1.45;color:#bac7d5;margin:6px 0}.gex-0dte-compare select,.gex-0dte-compare button,.gex-0dte-compare input{width:100%;min-height:36px;margin:4px 0}';
+ style.textContent='.gex-0dte-compare{padding:10px;border:1px solid #496178;border-radius:7px;background:#101a27;margin:8px 0;white-space:normal}.gex-0dte-compare h3{font-size:14px;margin:0 0 8px}.gex-0dte-compare small{display:block;font-size:11px;line-height:1.45;color:#bac7d5;margin:6px 0}.gex-0dte-compare select,.gex-0dte-compare button{width:100%;min-height:36px;margin:4px 0}.gex-0dte-compare .profile-status{color:#ffe4a0}.gex-0dte-compare .profile-schedule{color:#9be9ff}';
  section.append(style);field.prepend(section);
  const q=s=>section.querySelector(s),mode=q('.profile-mode'),range=q('.profile-range'),status=q('.profile-status'),left=q('.profile-left-status'),cache={};
  const savedKey='netflow:local-spx-pair:saved:v1';
@@ -18,6 +18,7 @@ export function mountGex0dteCompare(field) {
   status.textContent=(mode.value==='gex'?'SPX GEX 0DTE':'SPX Δ Flow 0DTE')+' · '+stamp(cache[mode.value]);
   globalThis.dispatchEvent(new CustomEvent('netflow:gex-0dte-pair',{detail:{pair:{mode:mode.value,spx5dte:cache.left,spx0dte:cache.gex,spxDeltaFlow:cache.flow},rangePct:Number(range.value)}}));
  }
+ q('.profile-refresh').onclick=()=>q('.profile-files').click();
  q('.profile-files').onchange=async e=>{
   let loaded=0,failed=0;
   for(const file of e.target.files){try{const s=normalize(JSON.parse(await file.text()));cache[s.dte===5?'left':s.greek==='gamma'?'gex':'flow']=s;loaded++;}catch{failed++;}}
