@@ -1,4 +1,5 @@
 import {schedulePreview} from './gex-local-schedule.mjs?v=local1';
+import {fetchSelectedGex} from './gex-manual-api.mjs?v=1';
 export function mountGex0dteCompare(field) {
  const section=document.createElement('section');
  section.className='gex-0dte-compare';
@@ -70,6 +71,21 @@ export function mountGex0dteCompare(field) {
  const refresh=document.createElement('button');
  refresh.type='button';refresh.textContent='Tải lại tệp GEX trên website';
  refresh.onclick=()=>void readLocalFiles();section.append(refresh);
+ const apiPanel=document.createElement('div');
+ apiPanel.innerHTML='<label>Khóa API Tradytics<input class="gex-api-key" type="password" autocomplete="off" placeholder="Chỉ dùng trong phiên này"></label><label>Phổ cần gọi<select class="gex-api-scope"><option value="5">SPX GEX 5DTE</option><option value="0">SPX GEX 0DTE</option></select></label><button type="button" class="gex-api-call">Gọi GEX ngay</button><small class="gex-api-status" role="status"></small>';
+ section.append(apiPanel);
+ const apiKey=apiPanel.querySelector('.gex-api-key'),scope=apiPanel.querySelector('.gex-api-scope');
+ const call=apiPanel.querySelector('.gex-api-call'),message=apiPanel.querySelector('.gex-api-status');
+ call.onclick=async()=>{
+  call.disabled=true;message.textContent='Đang lấy GEX…';
+  try{
+   const dte=Number(scope.value),s=normalize(await fetchSelectedGex(apiKey.value,dte));
+   cache[dte===5?'left':'gex']=s;publish();
+   message.textContent='Đã nạp SPX '+dte+'DTE · '+stamp(s.snapshotAt);
+  }catch(error){message.textContent=(error?.message??'Không lấy được GEX.')+' Giữ phổ hiện có.';}
+  finally{call.disabled=false;}
+ };
+ mode.onchange=()=>{if(mode.value==='gex')scope.value='0';publish();};
  tick();setInterval(tick,60000);
  document.addEventListener('visibilitychange',()=>{if(!document.hidden)tick();});
 }
