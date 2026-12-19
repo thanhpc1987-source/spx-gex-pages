@@ -81,7 +81,7 @@ export function mountGex0dteCompare(field) {
   try{
    const dte=Number(scope.value),s=normalize(await fetchSelectedGex(apiKey.value,dte));
    cache[dte===5?'left':'gex']=s;if(dte===0){mode.value='gex';}publish();
-   message.textContent='Đã nạp SPX '+dte+'DTE · '+stamp(s.snapshotAt);
+   message.textContent='Đã nạp SPX '+dte+'DTE · '+stamp(s);
   }catch(error){message.textContent=(error?.message??'Không lấy được GEX.')+' Giữ phổ hiện có.';}
   finally{call.disabled=false;}
  };
