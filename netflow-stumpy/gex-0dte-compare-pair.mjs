@@ -40,7 +40,7 @@ export function mountGex0dteCompare(field) {
  };
  mode.onchange=publish;range.onchange=publish;publish();
  const schedule=q('.profile-schedule'),usage=q('.profile-usage');
- usage.textContent='API Tradytics chỉ gọi khi bấm Gọi GEX ngay.';
+ usage.textContent='API Tradytics chỉ gọi khi bấm Gọi dữ liệu ngay.';
  let busy=false;
  async function readLocalFiles(){
   if(busy)return;
