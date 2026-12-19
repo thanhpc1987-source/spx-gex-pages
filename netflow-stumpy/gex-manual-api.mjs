@@ -30,3 +30,34 @@ export async function fetchSelectedGex(apiKey,dte,fetcher=fetch){
   throw Error('Dữ liệu GEX chưa đầy đủ.');
  return {symbol:'SPX',greek:'gamma',dte,spot:first.spot,snapshotAt:first.time,rows,levels:first.levels,unit:first.unit};
 }
+
+export async function fetchSelectedFlow(apiKey,spot,fetcher=fetch){
+ if(!apiKey?.trim()||!Number.isFinite(spot)||spot<=0)throw Error('Cần khóa API và giá SPX tham chiếu.');
+ let cursor=null,latest=0;const bins=new Map(),seen=new Set();
+ for(let page=0;page<50;page++){
+  const url=new URL('https://tradytics.com/api/public/v1/options/flow');
+  for(const [k,v] of Object.entries({symbol:'SPX',dte:0,limit:1000,apiKey:apiKey.trim()}))url.searchParams.set(k,String(v));
+  if(cursor)url.searchParams.set('cursor',cursor);
+  let res;try{res=await fetcher(url.href,{cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(25000)});}
+  catch{throw Error('Không kết nối được Tradytics.');}
+  if(!res.ok)throw Error('Tradytics HTTP '+res.status);
+  const body=await res.json();
+  if(!Array.isArray(body.data))throw Error('Định dạng Flow không hợp lệ.');
+  for(const r of body.data){
+   if(seen.has(r.id))continue;seen.add(r.id);
+   const t=Date.parse(r.time);
+   if(r.symbol!=='SPX'||r.dte!==0||!Number.isFinite(t)||!Number.isFinite(r.strike)||
+     !Number.isFinite(r.delta)||!Number.isFinite(r.size)||r.size<=0||
+     !['bought','sold'].includes(r.side)||r.side_checked!==true||
+     ['spread','complex'].includes(r.condition))continue;
+   latest=Math.max(latest,t);
+   const net=r.delta*r.size*100*(r.side==='bought'?1:-1);
+   bins.set(r.strike,(bins.get(r.strike)??0)+net);
+  }
+  cursor=body.next_cursor;if(!cursor)break;
+ }
+ if(cursor)throw Error('Flow còn trang chưa tải. Hãy thử lại sau.');
+ if(!bins.size||!latest)throw Error('Chưa có giao dịch SPX 0DTE đủ điều kiện.');
+ return {symbol:'SPX',dte:0,greek:'delta_flow',spot,snapshotAt:new Date(latest).toISOString(),
+  rows:[...bins].sort((a,b)=>a[0]-b[0]).map(([strike,net])=>({strike,net}))};
+}
