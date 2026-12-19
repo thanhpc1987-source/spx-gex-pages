@@ -1,3 +1,4 @@
+import {schedulePreview} from './gex-local-schedule.mjs?v=local1';
 export function mountGex0dteCompare(field) {
  const section=document.createElement('section');
  section.className='gex-0dte-compare';
@@ -37,4 +38,38 @@ export function mountGex0dteCompare(field) {
   }catch{status.textContent='Chưa có bản lưu hợp lệ.';}
  };
  mode.onchange=publish;range.onchange=publish;publish();
+ const schedule=q('.profile-schedule'),usage=q('.profile-usage');
+ usage.textContent='API Tradytics đã tạm tắt · 0 lượt gọi.';
+ let busy=false;
+ async function readLocalFiles(){
+  if(busy)return;
+  busy=true;
+  try{
+   const manifest=await fetch(new URL('./data/gex-local-manifest.json',import.meta.url),{cache:'no-store'});
+   if(!manifest.ok)throw Error();
+   const files=(await manifest.json()).files??{};
+   for(const key of ['left','gex','flow']){
+    const file=files[key];
+    if(typeof file!=='string'||!/^[-a-zA-Z0-9_]+\.json$/.test(file))continue;
+    try{
+     const response=await fetch(new URL('./data/'+file,import.meta.url),{cache:'no-store'});
+     if(!response.ok)continue;
+     const s=normalize(await response.json());
+     if(key==='left'?(s.dte!==5||s.greek!=='gamma'):(s.dte!==0||s.greek!==(key==='gex'?'gamma':'delta_flow')))continue;
+     if(!cache[key]||Date.parse(s.snapshotAt)>Date.parse(cache[key].snapshotAt))cache[key]=s;
+    }catch{}
+   }
+   publish();
+  }catch{}
+  finally{busy=false;}
+ }
+ function tick(){
+  schedule.textContent='Lịch tham khảo 09:31–12:26 ET · '+schedulePreview()+' Chỉ đọc tệp cục bộ mỗi phút.';
+  if(!document.hidden)void readLocalFiles();
+ }
+ const refresh=document.createElement('button');
+ refresh.type='button';refresh.textContent='Tải lại tệp GEX trên website';
+ refresh.onclick=()=>void readLocalFiles();section.append(refresh);
+ tick();setInterval(tick,60000);
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden)tick();});
 }

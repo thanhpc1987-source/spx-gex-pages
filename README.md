@@ -1,9 +1,18 @@
 # SPX NetFlow
 
-GitHub Pages hiển thị biểu đồ GEX SPX ≤5DTE bên trái và GEX hoặc Δ Flow SPX 0DTE bên phải.
+Biểu đồ hiển thị SPX GEX 5DTE bên trái và SPX GEX hoặc Δ Flow 0DTE bên phải.
+SPX được quy đổi xấp xỉ 10:1 trên trục SPYUSDT.
 
-Chọn **Nạp thủ công hai phổ từ máy** để nhập JSON. Phổ mới nhất được giữ trên trình duyệt. Bản công khai không chứa khóa hoặc dữ liệu Tradytics cá nhân.
+## Dữ liệu GEX
 
-Website chưa kết nối trực tiếp với Tradytics nên chưa xác định được số lượt API. Kết nối GPT với Tradytics không tự chuyển dữ liệu sang GitHub Pages.
+API Tradytics đang tạm tắt. Trang đọc tệp JSON trong thư mục
+`netflow-stumpy/data` khi mở và mỗi phút khi trang đang hiển thị.
+Để sử dụng tệp đã xuất bản, đặt tên tệp trong `gex-local-manifest.json`
+theo các mục `left`, `gex`, `flow`. Giá trị `null` nghĩa là chưa có tệp.
 
-Mỗi tệp JSON gồm `symbol`, `dte`, `greek`, `snapshotAt`, `spot` và `rows` với `strike` và `net`. SPX được quy đổi xấp xỉ 10:1 trên trục SPYUSDT.
+Vẫn có thể nhập JSON từ máy và lưu hoặc khôi phục trên trình duyệt.
+Tệp gồm `symbol`, `dte`, `greek`, `snapshotAt`, `spot` và `rows`
+với `strike` và `net`. Dùng `gamma` cho GEX và `delta_flow` cho Δ Flow.
+
+Lịch tham khảo gồm 21 mốc từ 09:31 đến 12:26 giờ New York.
+Lịch chỉ hiển thị thông tin dự kiến, chưa gọi nhà cung cấp.
