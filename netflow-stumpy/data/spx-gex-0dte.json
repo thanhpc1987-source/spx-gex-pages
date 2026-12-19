@@ -1,0 +1,85 @@
+{
+  "symbol": "SPX",
+  "dte": 0,
+  "greek": "gamma",
+  "snapshotAt": "2026-12-18T20:59:30Z",
+  "spot": 7303.08,
+  "unit": "usd_per_1pct_move",
+  "source": "TRADYTICS",
+  "rows": [
+    {
+      "strike": 7250,
+      "call": -39875.2,
+      "put": 0,
+      "net": -39875.2
+    },
+    {
+      "strike": 7270,
+      "call": -493359,
+      "put": 0,
+      "net": -493359
+    },
+    {
+      "strike": 7275,
+      "call": -1756260000,
+      "put": 0,
+      "net": -1756260000
+    },
+    {
+      "strike": 7280,
+      "call": -1262.99,
+      "put": 0,
+      "net": -1262.99
+    },
+    {
+      "strike": 7285,
+      "call": -77748400,
+      "put": 0,
+      "net": -77748400
+    },
+    {
+      "strike": 7290,
+      "call": 866631000,
+      "put": 0,
+      "net": 866631000
+    },
+    {
+      "strike": 7295,
+      "call": 1197150000,
+      "put": 0,
+      "net": 1197150000
+    },
+    {
+      "strike": 7300,
+      "call": -3667400000,
+      "put": 0,
+      "net": -3667400000
+    },
+    {
+      "strike": 7305,
+      "call": -3671460000,
+      "put": -325.405,
+      "net": -3671460000
+    },
+    {
+      "strike": 7310,
+      "call": -11726600000,
+      "put": -0.000127792,
+      "net": -11726600000
+    },
+    {
+      "strike": 7315,
+      "call": -110760000,
+      "put": 0,
+      "net": -110760000
+    }
+  ],
+  "levels": {
+    "call_wall": 7350,
+    "put_wall": 7100,
+    "major_positive": 7295,
+    "major_negative": 7310,
+    "flip": 7332.78,
+    "max_pain": 7295
+  }
+}
