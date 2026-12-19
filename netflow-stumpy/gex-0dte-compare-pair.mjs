@@ -1,5 +1,5 @@
 import {schedulePreview} from './gex-local-schedule.mjs?v=local1';
-import {fetchSelectedGex} from './gex-manual-api.mjs?v=1';
+import {fetchSelectedGex,fetchSelectedFlow} from './gex-manual-api.mjs?v=2';
 export function mountGex0dteCompare(field) {
  const section=document.createElement('section');
  section.className='gex-0dte-compare';
@@ -72,14 +72,16 @@ export function mountGex0dteCompare(field) {
  refresh.type='button';refresh.textContent='Tải lại tệp GEX trên website';
  refresh.onclick=()=>void readLocalFiles();section.append(refresh);
  const apiPanel=document.createElement('div');
- apiPanel.innerHTML='<label>Khóa API Tradytics<input class="gex-api-key" type="password" autocomplete="off" placeholder="Chỉ dùng trong phiên này"></label><label>Phổ cần gọi<select class="gex-api-scope"><option value="5">SPX GEX 5DTE</option><option value="0">SPX GEX 0DTE</option></select></label><button type="button" class="gex-api-call">Gọi GEX ngay</button><small class="gex-api-status" role="status"></small>';
+ apiPanel.innerHTML='<label>Khóa API Tradytics<input class="gex-api-key" type="password" autocomplete="off" placeholder="Chỉ dùng trong phiên này"></label><label>Phổ cần gọi<select class="gex-api-scope"><option value="5">SPX GEX 5DTE</option><option value="0">SPX GEX 0DTE</option><option value="flow">SPX Δ Flow 0DTE</option></select></label><button type="button" class="gex-api-call">Gọi GEX ngay</button><small class="gex-api-status" role="status"></small>';
  section.append(apiPanel);
  const apiKey=apiPanel.querySelector('.gex-api-key'),scope=apiPanel.querySelector('.gex-api-scope');
  const call=apiPanel.querySelector('.gex-api-call'),message=apiPanel.querySelector('.gex-api-status');
  call.onclick=async()=>{
   call.disabled=true;message.textContent='Đang lấy GEX…';
   try{
-   const dte=Number(scope.value),s=normalize(await fetchSelectedGex(apiKey.value,dte));
+   const flow=scope.value==='flow',dte=flow?0:Number(scope.value);
+   const s=normalize(flow?await fetchSelectedFlow(apiKey.value,cache.gex?.spot??cache.left?.spot):await fetchSelectedGex(apiKey.value,dte));
+   if(flow){cache.flow=s;mode.value='flow';publish();message.textContent='Đã nạp SPX Δ Flow 0DTE · '+stamp(s);return;}
    cache[dte===5?'left':'gex']=s;if(dte===0){mode.value='gex';}publish();
    message.textContent='Đã nạp SPX '+dte+'DTE · '+stamp(s);
   }catch(error){message.textContent=(error?.message??'Không lấy được GEX.')+' Giữ phổ hiện có.';}
