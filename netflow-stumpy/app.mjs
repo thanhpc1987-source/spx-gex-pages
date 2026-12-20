@@ -1,6 +1,7 @@
 import {shapeWlrBands,priorBandAtr,wlrBandPlotData} from './wlr-band-shape.mjs?v=20261129-body-div1';
-import {mountWlrBandShape} from './wlr-band-shape-ui.mjs?v=20261129-body-div1';
-let wlrBandShapeControl;
+import {mountWlrBandShape} from './wlr-band-shape-ui.mjs?v=20261220-renko-atr-spx1';
+import {WLR_ANGLE_MODE,angleBandSegments,mountWlrAngleBands} from './wlr-band-angle.mjs?v=20261220-renko-atr-spx1';
+let wlrBandShapeControl,wlrAngleLayer;
 import {mountSpyBodyDivergence} from './spy-body-divergence-ui.mjs?v=20261129-body-div-independent1';
 let spyBodyDivergenceLayer;
 import {mountPriceWedges} from './price-wedge-ui.mjs?v=20261129-wedge1';
@@ -421,10 +422,11 @@ function init(){
   mountChartSettings(controls,card);
   let bandStorage=null;try{bandStorage=globalThis.localStorage;}catch{}
   wlrBandShapeControl=mountWlrBandShape({document,storage:bandStorage,onChange:()=>updateAbaBandColors()});
-  SETUP_CONTROL_IDS.push('wlr-band-shape');
+  SETUP_CONTROL_IDS.push('wlr-band-shape','wlr-angle-reference','wlr-renko-brick-mode','wlr-renko-brick-atr');
   chart=L.createChart($('chart'),{autoSize:true,layout:{background:{type:'solid',color:'#0e1726'},textColor:'#91a5bd',fontSize:12,attributionLogo:true},grid:{vertLines:{color:'#1a283a'},horzLines:{color:'#1a283a'}},crosshair:{mode:L.CrosshairMode.Normal,doNotSnapToHiddenSeriesIndices:true,vertLine:{visible:true,labelVisible:true},horzLine:{visible:true,labelVisible:true}},timeScale:{timeVisible:true,secondsVisible:false,rightOffsetPixels:96,barSpacing:6,minBarSpacing:.5,lockVisibleTimeRangeOnResize:true},rightPriceScale:{autoScale:true,minimumWidth:64,tickMarkDensity:2.5},handleScroll:{mouseWheel:true,pressedMouseMove:true,horzTouchDrag:true,vertTouchDrag:false},handleScale:{mouseWheel:true,pinch:true,axisPressedMouseMove:{time:true,price:true},axisDoubleClickReset:{time:true,price:true}},kineticScroll:{touch:true,mouse:false},localization:{locale:'vi-VN',timeFormatter:t=>new Date(t*1000).toLocaleString('en-US',{timeZone:'America/New_York',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'})}});
   applyResponsiveChartOptions();
   price=chart.addSeries(L.CandlestickSeries,{title:'',priceFormat:{type:'price',precision:1,minMove:.1},priceLineVisible:true,priceLineColor:'#36ddbd',priceLineWidth:1,priceLineStyle:L.LineStyle.Dashed,lastValueVisible:true,borderVisible:false},0);
+  wlrAngleLayer=mountWlrAngleBands({chart,price});
   priceWedgeLayer=mountPriceWedges({chart,price,actions:document.querySelector('.chart-actions'),host:$('chart')});
   $('chart').dataset.priceChartStyle='CANDLES';
   stopBreakLayer=mountStopBreaks({chart,price,host:$('chart')});
@@ -593,19 +595,39 @@ function rollingInverseReturnCorrelation(spyBars,qqqBars,step,window=WLR_INVERSE
   return out;
 }
 function updateAbaBandColors(){
- if(!series.priceUpper||!series.priceLower)return;
- const bands=[...priceBandMap.values()],enabled=false;
- const mode=$('wlr-band-shape')?.value??'original',step=STEPS[$('interval').value];
- const shaped=shapeWlrBands(bands,{mode,step,now:cache?.serverTime??Date.now()+serverOffsetMs,atrByTime:priorBandAtr(rows[$('symbol').value]??[],step)});
- const wlrBandColors=$('wlr-band-colors')?.checked??true,followSpyV=$('wlr-band-spy-v-colors')?.checked??false,inverseMode=$('wlr-band-inverse-correlation-colors')?.checked??false,inverseThreshold=Number($('wlr-band-inverse-correlation-threshold')?.value??WLR_INVERSE_CORR_DEFAULT),context=[$('symbol').value,$('interval').value,enabled,$('wlr-soft-colors').checked,mode,wlrBandColors,followSpyV,inverseMode,inverseThreshold].join('|');
- for(const [name,field] of [['priceUpper','upper'],['priceLower','lower']]){
-   const color=r=>!wlrBandColors?'rgba(145,165,189,.35)':inverseMode&&wlrInverseCorrelationMap.get(r.t)<=inverseThreshold?'#f6c85f':followSpyV?(spyBodyColorMap.get(r.t)??'#68778a'):wlrBandColor(field,r.slope,false,true);
-   setOptions(series[name],{visible:$('price-bands').checked,lineStyle:mode==='original'?L.LineStyle.Dashed:L.LineStyle.Solid});
-   writeSeries(name,series[name],wlrBandPlotData(shaped.rows,field,{step,color}),context);
-   setOptions(series[name+'Preview'],{visible:$('price-bands').checked&&mode!=='original'});
-   writeSeries(name+'Preview',series[name+'Preview'],wlrBandPlotData(shaped.rows,field,{step,color,preview:true}),context);
- }
- $('chart').dataset.wlrBandShape=mode;$('chart').dataset.wlrBandLockedSegments=String(shaped.segments.length);$('chart').dataset.wlrBandInverseCorrModel='pearson-close-return-window24';$('chart').dataset.wlrBandInverseCorrThreshold=String(inverseThreshold);$('chart').dataset.wlrBandInverseCorrSamples=String([...wlrInverseCorrelationMap.values()].filter(value=>value<=inverseThreshold).length);
+  if(!series.priceUpper||!series.priceLower)return;
+  const bands=[...priceBandMap.values()],mode=$('wlr-band-shape')?.value??'original',step=STEPS[$('interval').value];
+  const visible=$('price-bands').checked,angleMode=mode===WLR_ANGLE_MODE;
+  const showReference=$('wlr-angle-reference')?.checked??true;
+  const now=cache?.serverTime??Date.now()+serverOffsetMs;
+  const atrByTime=mode==='original'?undefined:priorBandAtr(rows[$('symbol').value]??[],step);
+  const shaped=shapeWlrBands(bands,{mode:angleMode?'original':mode,step,now,atrByTime});
+  const brickSettings=wlrBandShapeControl?.brickSettings();
+  const angle=angleMode&&visible?angleBandSegments(bands,{step,now,atrByTime,...brickSettings}):[];
+  wlrBandShapeControl?.updateBrickReadout(angle.at(-1)?.brickAtr);
+  const wlrBandColors=$('wlr-band-colors')?.checked??true,followSpyV=$('wlr-band-spy-v-colors')?.checked??false,inverseMode=$('wlr-band-inverse-correlation-colors')?.checked??false,inverseThreshold=Number($('wlr-band-inverse-correlation-threshold')?.value??WLR_INVERSE_CORR_DEFAULT);
+  const bandColor=(field,r)=>!wlrBandColors?'rgba(145,165,189,.35)':inverseMode&&wlrInverseCorrelationMap.get(r.t)<=inverseThreshold?'#f6c85f':followSpyV?(spyBodyColorMap.get(r.t)??'#68778a'):wlrBandColor(field,r.slope,false,true);
+  const angleColor=(field,row)=>{
+    const color=bandColor(field,row);
+    return color==='rgba(145,165,189,.35)'?'rgba(145,165,189,.82)':color;
+  };
+  wlrAngleLayer?.update(angle,angleColor);
+  const context=[$('symbol').value,$('interval').value,$('wlr-soft-colors').checked,mode,wlrBandColors,followSpyV,inverseMode,inverseThreshold].join('|');
+  for(const [name,field] of [['priceUpper','upper'],['priceLower','lower']]){
+    const color=angleMode?()=> 'rgba(145,165,189,.42)':r=>bandColor(field,r);
+    setOptions(series[name],{visible:visible&&(!angleMode||showReference),lineWidth:angleMode?1:2,lineStyle:angleMode||mode==='original'?L.LineStyle.Dashed:L.LineStyle.Solid});
+    writeSeries(name,series[name],wlrBandPlotData(shaped.rows,field,{step,color}),context);
+    const showPreview=mode!=='original'&&!angleMode;
+    setOptions(series[name+'Preview'],{visible:visible&&showPreview});
+    if(showPreview)writeSeries(name+'Preview',series[name+'Preview'],wlrBandPlotData(shaped.rows,field,{step,color,preview:true}),context);
+  }
+  const dataset=$('chart').dataset;
+  dataset.wlrBandShape=mode;
+  dataset.wlrBandLockedSegments=String(angleMode?angle.reduce((count,group)=>count+group.segments.filter(segment=>segment.confirmedAt!==null).length,0):shaped.segments.length);
+  dataset.wlrBandAngleSegments=String(angle.reduce((count,group)=>count+group.segments.length,0));
+  dataset.wlrBandInverseCorrModel='pearson-close-return-window24';
+  dataset.wlrBandInverseCorrThreshold=String(inverseThreshold);
+  dataset.wlrBandInverseCorrSamples=String([...wlrInverseCorrelationMap.values()].filter(value=>value<=inverseThreshold).length);
 }
 
 
@@ -1003,8 +1025,7 @@ function toggle(){
   setOptions(series.COMPOSITE,{visible:$('composite').checked});
   $('day-separators').style.display=$('markers').checked?'block':'none';scheduleDaySeparators();
   setOptions(series.alignment,{visible:$('alignment').checked});
-  for(const key of ['priceMid','priceUpper','priceLower'])setOptions(series[key],{visible:$('price-bands').checked});
-  for(const key of ['priceUpperPreview','priceLowerPreview'])setOptions(series[key],{visible:$('price-bands').checked&&$('wlr-band-shape')?.value!=='original'});
+  setOptions(series.priceMid,{visible:$('price-bands').checked});
   updatePivotZones();
   updateFixedPaneReadouts();
   setOptions(marks,{visible:$('markers').checked});
