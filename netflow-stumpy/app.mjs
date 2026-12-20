@@ -1,6 +1,6 @@
 import {shapeWlrBands,priorBandAtr,wlrBandPlotData} from './wlr-band-shape.mjs?v=20261129-body-div1';
-import {mountWlrBandShape} from './wlr-band-shape-ui.mjs?v=20261220-renko-atr-spx1';
-import {WLR_ANGLE_MODE,angleBandSegments,mountWlrAngleBands} from './wlr-band-angle.mjs?v=20261220-renko-atr-spx1';
+import {mountWlrBandShape} from './wlr-band-shape-ui.mjs?v=20261220-wlr-price1';
+import {WLR_ANGLE_MODE,angleBandSegments,mountWlrAngleBands} from './wlr-band-angle.mjs?v=20261220-wlr-price1';
 let wlrBandShapeControl,wlrAngleLayer;
 import {mountSpyBodyDivergence} from './spy-body-divergence-ui.mjs?v=20261129-body-div-independent1';
 let spyBodyDivergenceLayer;

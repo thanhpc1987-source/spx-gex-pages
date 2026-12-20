@@ -110,8 +110,7 @@ function classifySegments(points, directions, closed, last, step) {
     confirmedAt: null}, directionSince};
 }
 
-// Each group gets its own screen offset and width, limiting how far exact
-// 45-degree lines can drift away from the underlying WLR on a wide zoom.
+// Limit each fit to a short group, keeping the zigzag close to the WLR bands.
 function groupForDisplay(points, segments, closed, minimumIndex, directionSince, step) {
   const groups = [];
   let group = [];
@@ -119,11 +118,12 @@ function groupForDisplay(points, segments, closed, minimumIndex, directionSince,
     if (!group.length) return;
     const first = group[0].start;
     const last = group.at(-1).end;
-    groups.push({
+    const model = {
       points: points.slice(first, last + 1),
       closed: Math.min(closed, last + 1) - first,
       segments: group.map(segment => ({...segment, start: segment.start - first, end: segment.end - first}))
-    });
+    };
+    groups.push({...model, geometry: fitAngleGroup(model)});
     group = [];
   }
   for (const segment of segments) {
@@ -181,33 +181,51 @@ export function angleBandSegments(bands, {step, now, atrByTime = new Map(), bric
   return groups;
 }
 
-export function projectAngleBands(model, timeToX, priceToY) {
-  if (!model) return null;
-  const xs = model.points.map(row => timeToX(row.t / 1000));
-  if (xs.some((x, i) => !finite(x) || (i > 0 && x <= xs[i - 1]))) return null;
-
-  let relativeY = 0;
-  const offsets = [], halfWidths = [];
-  const segments = model.segments.map(segment => {
-    const x1 = xs[segment.start], x2 = xs[segment.end];
-    const y1 = relativeY;
-    const y2 = (relativeY -= segment.direction * (x2 - x1));
-    for (let i = segment.start; i <= segment.end && i < model.closed; i++) {
-      if (i !== 0 && i === segment.start) continue;
-      const row = model.points[i];
-      const mid = priceToY(midpoint(row)), upper = priceToY(row.upper), lower = priceToY(row.lower);
-      if (!finite(mid) || !finite(upper) || !finite(lower)) continue;
-      offsets.push(mid - (y1 - segment.direction * (xs[i] - x1)));
-      halfWidths.push(Math.abs(lower - upper) / 2);
+// Fit one slope magnitude and width per group using only closed WLR points.
+function fitAngleGroup({points, closed, segments}) {
+  const halfWidth = median(points.slice(0, closed).map(row => (row.upper - row.lower) / 2));
+  const rates = [];
+  for (const segment of segments) {
+    const end = Math.min(segment.end, closed - 1);
+    if (!segment.direction || end <= segment.start) continue;
+    const rate = segment.direction * (midpoint(points[end]) - midpoint(points[segment.start])) / (end - segment.start);
+    if (rate > 0) rates.push(rate);
+  }
+  const pricePerBar = rates.length ? median(rates) : halfWidth / MAX_GROUP_BARS;
+  let relativePrice = 0;
+  const offsets = [];
+  const relativeSegments = segments.map(segment => {
+    const from = relativePrice;
+    const slope = segment.direction * pricePerBar;
+    relativePrice += slope * (segment.end - segment.start);
+    for (let index = segment.start; index <= segment.end && index < closed; index++) {
+      if (index !== 0 && index === segment.start) continue;
+      offsets.push(midpoint(points[index]) - from - slope * (index - segment.start));
     }
-    return {...segment, x1, y1, x2, y2};
+    return {...segment, from, to: relativePrice};
   });
-  if (!offsets.length) return null;
   const offset = median(offsets);
   return {
-    halfWidth: median(halfWidths),
-    segments: segments.map(segment => ({...segment, y1: segment.y1 + offset, y2: segment.y2 + offset}))
+    halfWidth,
+    segments: relativeSegments.map(segment => ({
+      ...segment,
+      from: segment.from + offset,
+      to: segment.to + offset
+    }))
   };
+}
+
+export function projectAngleBands(model, timeToX, priceToY) {
+  if (!model?.geometry) return [];
+  const {halfWidth, segments} = model.geometry;
+  return segments.flatMap(segment => {
+    const x1 = timeToX(model.points[segment.start].t / 1000);
+    const x2 = timeToX(model.points[segment.end].t / 1000);
+    const upper = {y1: priceToY(segment.from + halfWidth), y2: priceToY(segment.to + halfWidth)};
+    const lower = {y1: priceToY(segment.from - halfWidth), y2: priceToY(segment.to - halfWidth)};
+    if (x2 <= x1 || ![x1, x2, upper.y1, upper.y2, lower.y1, lower.y2].every(finite)) return [];
+    return [{...segment, x1, x2, upper, lower}];
+  });
 }
 
 export function mountWlrAngleBands({chart, price}) {
@@ -226,17 +244,15 @@ export function mountWlrAngleBands({chart, price}) {
     for (const model of groups) {
       const left = timeToX(model.points[0].t / 1000), right = timeToX(model.points.at(-1).t / 1000);
       if (!finite(left) || !finite(right) || left > mediaSize.width || right < 0) continue;
-      const plot = projectAngleBands(model, timeToX, priceToY);
-      if (!plot) continue;
-      for (const segment of plot.segments) {
+      for (const segment of projectAngleBands(model, timeToX, priceToY)) {
         context.setLineDash(segment.confirmedAt === null ? [5, 4] : []);
         const row = model.points[Math.min(segment.end, model.closed - 1)];
-        for (const [field, sign] of [['upper', -1], ['lower', 1]]) {
-          const shift = plot.halfWidth * sign;
+        for (const field of ['upper', 'lower']) {
+          const {y1, y2} = segment[field];
           context.strokeStyle = bandColor(field, row);
           context.beginPath();
-          context.moveTo(segment.x1, segment.y1 + shift);
-          context.lineTo(segment.x2, segment.y2 + shift);
+          context.moveTo(segment.x1, y1);
+          context.lineTo(segment.x2, y2);
           context.stroke();
         }
       }
