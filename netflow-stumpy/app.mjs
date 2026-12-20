@@ -1,6 +1,6 @@
 import {shapeWlrBands,priorBandAtr,wlrBandPlotData} from './wlr-band-shape.mjs?v=20261129-body-div1';
-import {mountWlrBandShape} from './wlr-band-shape-ui.mjs?v=20261220-wlr-nhomnen1';
-import {WLR_ANGLE_MODE,angleBandSegments,mountWlrAngleBands} from './wlr-band-angle.mjs?v=20261220-wlr-nhomnen1';
+import {mountWlrBandShape} from './wlr-band-shape-ui.mjs?v=20261220-wlr-renko14d1';
+import {WLR_ANGLE_MODE,WLR_RENKO_DAYS,angleBandSegments,mountWlrAngleBands} from './wlr-band-angle.mjs?v=20261220-wlr-renko14d1';
 let wlrBandShapeControl,wlrAngleLayer;
 import {mountSpyBodyDivergence} from './spy-body-divergence-ui.mjs?v=20261129-body-div-independent1';
 let spyBodyDivergenceLayer;
@@ -1060,7 +1060,10 @@ async function refresh(clear=false){
   loading=true;$('refresh').disabled=true;
   void refreshOiWidths($('interval').value);
  if(clear){resetStudies();cache=null;chartLiveResponse=false;rows={};volumeStrengthRows=[];spyVolumeDeltaRows=[];volumeStrengthMap=new Map();maps={};lastSuccess=null;inspectedTime=null;pivotZoneKey='';pivotZoneState={ready:false,reason:'history',support:null,resistance:null};render(true);}
-  const interval=$('interval').value,days=+$('days').value;
+  const interval=$('interval').value,history=$('days');
+  const renkoVisible=$('price-bands').checked&&$('wlr-band-shape')?.value===WLR_ANGLE_MODE;
+  if(renkoVisible&&Number(history.value)<WLR_RENKO_DAYS)history.value=String(WLR_RENKO_DAYS);
+  const days=Number(history.value);
   if(!cache){$('chart').dataset.startupPhase='loading';$('chart').setAttribute('aria-busy','true');}
   status(`Đang xác minh SPYUSDT/QQQUSDT và tải ${interval} · ${days} ngày…`);
   try{

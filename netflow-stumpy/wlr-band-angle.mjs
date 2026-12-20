@@ -1,7 +1,8 @@
 import {SpectrumPrimitive} from './spectrum-primitive.mjs?v=20261104-oi-smooth1';
 
 export const WLR_ANGLE_MODE = 'angle3';
-const LOOKBACK_MS = 48 * 60 * 60 * 1000;
+export const WLR_RENKO_DAYS = 14;
+const LOOKBACK_MS = WLR_RENKO_DAYS * 24 * 60 * 60 * 1000;
 const MAX_GROUP_BARS = 24;
 const MAX_GROUP_SEGMENTS = 3;
 const MIN_SEGMENT_BARS = 3;
