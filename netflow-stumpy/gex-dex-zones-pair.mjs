@@ -60,14 +60,18 @@ export function gexDexZones({gex,dex,spot,bars=[],step,now=Date.now(),maxPerSide
   }).sort((a,b)=>a.center-b.center);
 }
 
-export function drawGexDexZones({context:ctx,mediaSize:{width,height},zones=[],priceToY}){
-  if(!zones.length||width<80||height<=0||typeof priceToY!=='function')return;
+export function drawGexDexZones({context:ctx,mediaSize:{width,height},zones=[],priceToY,layout}){
+  if(!zones.length||width<80||height<=0||typeof priceToY!=='function'||!finite(layout?.x)||!(layout.half>0))return;
+  const left=Math.max(0,layout.x-layout.half),right=Math.min(width-1,layout.x+layout.half);
+  const profileWidth=right-left;
+  if(profileWidth<=8)return;
   ctx.save();ctx.beginPath();ctx.rect(0,0,width,height);ctx.clip();ctx.textBaseline='middle';ctx.font='600 10px sans-serif';
   for(const zone of zones){
     const y1=priceToY(zone.high),y2=priceToY(zone.low);
     if(!finite(y1)||!finite(y2))continue;
     const top=Math.max(0,Math.min(y1,y2)),bottom=Math.min(height,Math.max(y1,y2));if(bottom<0||top>height)continue;
-    const strength=Math.max(0,Math.min(1,zone.score)),length=width*(.13+.27*strength),x=width-length-8,h=Math.max(5,bottom-top);
+    const strength=Math.max(0,Math.min(1,zone.score));
+    const length=profileWidth*(.4+.4*strength),x=right-length,h=Math.max(5,bottom-top);
     const base=zone.status==='broken'?(zone.breakDirection>0?'#36e6ad':'#ff5263'):zone.status==='watch'?'#ffd166':zone.source==='SPY 5DTE'?(zone.kind==='support'?'#7dd3fc':'#f0abfc'):(zone.kind==='support'?'#38d9c0':'#ff917c');
     ctx.globalAlpha=zone.status==='broken'?.30:zone.status==='watch'?.24:.11+.12*strength;
     ctx.fillStyle=base;ctx.fillRect(x,top,length,h);
@@ -77,9 +81,13 @@ export function drawGexDexZones({context:ctx,mediaSize:{width,height},zones=[],p
     const arrow=zone.breakDirection>0?'↑':zone.breakDirection<0?'↓':'';
     const zoneName=zone.kind==='support'?'HT':'KC';
     const title=zone.status==='broken'?zoneName+' ĐÃ PHÁ '+arrow:zone.status==='watch'?zoneName+' · ĐANG KIỂM TRA':zoneName;
-    const source=zone.source==='SPY 5DTE'?'SPY 5DTE':'SPX 0DTE';
-    const label=`${source} ${title} · ${Math.round(strength*100)}%`;
-    ctx.globalAlpha=.96;ctx.fillStyle=base;ctx.textAlign='right';ctx.fillText(label,width-10,Math.max(7,Math.min(height-7,(top+bottom)/2)));
+    const source=zone.source??'';
+    const fullLabel=`${source} ${title} · ${Math.round(strength*100)}%`.trim();
+    const compactLabel=`${source.split(' ')[0]} ${zoneName}${zone.status==='broken'?arrow:zone.status==='watch'?'?':''}`.trim();
+    const maxLabelWidth=length-6;
+    const label=ctx.measureText(fullLabel).width<=maxLabelWidth?fullLabel:compactLabel;
+    ctx.globalAlpha=.96;ctx.fillStyle=base;ctx.textAlign='right';
+    ctx.fillText(label,right-3,Math.max(7,Math.min(height-7,(top+bottom)/2)),maxLabelWidth);
   }
   ctx.restore();
 }

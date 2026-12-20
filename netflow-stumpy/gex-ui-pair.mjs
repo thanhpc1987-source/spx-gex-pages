@@ -6,7 +6,7 @@ import {gexPotentialCurve} from './gex-potential.mjs?v=20261130-gex-auto8';
 import {SpectrumPrimitive} from './spectrum-primitive.mjs?v=20261104-oi-smooth1';
 import {gexAccelerationZones} from './gex-acceleration-zones.mjs?v=20261216-rth-zones2';
 import {mountGex0dteCompare} from './gex-0dte-compare-pair.mjs?v=20261220-0dtepair1';
-import {gexDexZones,drawGexDexZones} from './gex-dex-zones-pair.mjs?v=20261219-spx-gex-main1';
+import {gexDexZones,drawGexDexZones} from './gex-dex-zones-pair.mjs?v=20261220-0dtezones2';
 const VISIBLE_KEY='netflow:gex:visible:v1';
 const DOTS_KEY='netflow:gex:dots:v1';
 const LINE_KEY='netflow:gex:paired-potential-line:v1';
@@ -94,7 +94,7 @@ export function mountGex({chart,price,context}){
     if(srZonesToggle.checked&&Number.isFinite(spot)){
       const sources=[['SPX 0DTE',zeroDtePair?.spx0dte,leftToggle.checked],['SPY 0DTE',selected,toggle.checked]].filter(([,series,enabled])=>series&&enabled);
       const zones=sources.flatMap(([source,series])=>gexDexZones({gex:{rows:series.rows,mapping:overlayMapping(series)},dex:null,spot,bars:state.bars??[],step:state.step,now:state.now??Date.now()}).map(zone=>({...zone,source})));
-      drawGexDexZones({...scope,zones,priceToY});
+      drawGexDexZones({...scope,zones,priceToY,layout:layouts.right});
     }
   });price.attachPrimitive(primitive);
   let accelerationLines=[];
