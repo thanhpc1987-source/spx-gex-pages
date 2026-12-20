@@ -60,7 +60,7 @@ function renkoDirections(points, closed, atrByTime, brickMode, manualAtr) {
   let anchor = midpoint(points[0]);
   let multiplier = multiplierAt(0), size = brickSize(points[0], atrByTime, multiplier);
   let previousBrickDirection = 0, latestBrick = 0;
-  const directions = [0];
+  const directions = [0], brickSizes = [size];
   for (let i = 1; i < closed; i++) {
     const row = points[i];
     const change = midpoint(row) - anchor;
@@ -75,8 +75,9 @@ function renkoDirections(points, closed, atrByTime, brickMode, manualAtr) {
       size = brickSize(row, atrByTime, multiplier);
     }
     directions.push(i - latestBrick >= FLAT_BARS ? 0 : previousBrickDirection);
+    brickSizes.push(size);
   }
-  return {directions, multiplier};
+  return {directions, brickSizes, multiplier};
 }
 
 function classifySegments(points, directions, closed, last, step) {
@@ -111,7 +112,8 @@ function classifySegments(points, directions, closed, last, step) {
 }
 
 // Limit each fit to a short group, keeping the zigzag close to the WLR bands.
-function groupForDisplay(points, segments, closed, minimumIndex, directionSince, step) {
+function groupForDisplay(points, segments, brickSizes, minimumIndex, directionSince, step) {
+  const closed = brickSizes.length;
   const groups = [];
   let group = [];
   function emit() {
@@ -123,7 +125,9 @@ function groupForDisplay(points, segments, closed, minimumIndex, directionSince,
       closed: Math.min(closed, last + 1) - first,
       segments: group.map(segment => ({...segment, start: segment.start - first, end: segment.end - first}))
     };
-    groups.push({...model, geometry: fitAngleGroup(model)});
+    // An open endpoint inherits the brick size from the latest closed point.
+    const brickSizeAt = index => brickSizes[Math.min(first + index, closed - 1)];
+    groups.push({...model, geometry: fitAngleGroup(model, brickSizeAt)});
     group = [];
   }
   for (const segment of segments) {
@@ -162,12 +166,12 @@ export function angleBandSegments(bands, {step, now, atrByTime = new Map(), bric
     const closed = firstOpen < 0 ? run.length : firstOpen;
     if (closed < MIN_SEGMENT_BARS + 1) return;
     const last = Math.min(closed, run.length - 1);
-    const {directions, multiplier} = renkoDirections(run, closed, atrByTime, brickMode, manualAtr);
+    const {directions, brickSizes, multiplier} = renkoDirections(run, closed, atrByTime, brickMode, manualAtr);
     const {confirmed, tail, directionSince} = classifySegments(run, directions, closed, last, step);
     if (run[last].t < latest.t && last < closed && directionSince !== null) {
       tail.confirmedAt = Math.max(directionSince, run[last].t + step);
     }
-    const display = groupForDisplay(run, [...confirmed, tail], closed, windowStart, directionSince, step);
+    const display = groupForDisplay(run, [...confirmed, tail], brickSizes, windowStart, directionSince, step);
     if (display.length && run[last].t === latest.t) display.at(-1).brickAtr = multiplier;
     groups.push(...display);
   }
@@ -181,9 +185,8 @@ export function angleBandSegments(bands, {step, now, atrByTime = new Map(), bric
   return groups;
 }
 
-// Fit one slope magnitude and width per group using only closed WLR points.
-function fitAngleGroup({points, closed, segments}) {
-  const halfWidth = median(points.slice(0, closed).map(row => (row.upper - row.lower) / 2));
+// Fit the centerline from closed WLR points, then offset each side by one Renko brick.
+function fitAngleGroup({points, closed, segments}, brickSizeAt) {
   const rates = [];
   for (const segment of segments) {
     const end = Math.min(segment.end, closed - 1);
@@ -191,7 +194,8 @@ function fitAngleGroup({points, closed, segments}) {
     const rate = segment.direction * (midpoint(points[end]) - midpoint(points[segment.start])) / (end - segment.start);
     if (rate > 0) rates.push(rate);
   }
-  const pricePerBar = rates.length ? median(rates) : halfWidth / MAX_GROUP_BARS;
+  const pricePerBar = rates.length ? median(rates) :
+    median(points.slice(0, closed).map(row => (row.upper - row.lower) / 2)) / MAX_GROUP_BARS;
   let relativePrice = 0;
   const offsets = [];
   const relativeSegments = segments.map(segment => {
@@ -206,23 +210,24 @@ function fitAngleGroup({points, closed, segments}) {
   });
   const offset = median(offsets);
   return {
-    halfWidth,
     segments: relativeSegments.map(segment => ({
       ...segment,
       from: segment.from + offset,
-      to: segment.to + offset
+      to: segment.to + offset,
+      halfWidthFrom: brickSizeAt(segment.start),
+      halfWidthTo: brickSizeAt(segment.end)
     }))
   };
 }
 
 export function projectAngleBands(model, timeToX, priceToY) {
   if (!model?.geometry) return [];
-  const {halfWidth, segments} = model.geometry;
-  return segments.flatMap(segment => {
+  return model.geometry.segments.flatMap(segment => {
     const x1 = timeToX(model.points[segment.start].t / 1000);
     const x2 = timeToX(model.points[segment.end].t / 1000);
-    const upper = {y1: priceToY(segment.from + halfWidth), y2: priceToY(segment.to + halfWidth)};
-    const lower = {y1: priceToY(segment.from - halfWidth), y2: priceToY(segment.to - halfWidth)};
+    const {from, to, halfWidthFrom, halfWidthTo} = segment;
+    const upper = {y1: priceToY(from + halfWidthFrom), y2: priceToY(to + halfWidthTo)};
+    const lower = {y1: priceToY(from - halfWidthFrom), y2: priceToY(to - halfWidthTo)};
     if (x2 <= x1 || ![x1, x2, upper.y1, upper.y2, lower.y1, lower.y2].every(finite)) return [];
     return [{...segment, x1, x2, upper, lower}];
   });
