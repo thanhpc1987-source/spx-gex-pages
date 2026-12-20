@@ -3,15 +3,13 @@ import {SpectrumPrimitive} from './spectrum-primitive.mjs?v=20261104-oi-smooth1'
 export const WLR_ANGLE_MODE = 'angle3';
 export const WLR_RENKO_DAYS = 14;
 const LOOKBACK_MS = WLR_RENKO_DAYS * 24 * 60 * 60 * 1000;
-const MAX_GROUP_BARS = 24;
 const MAX_GROUP_SEGMENTS = 3;
-const MIN_SEGMENT_BARS = 3;
-const CONFIRMATION_BARS = 2;
+const STANDARD_GROUPING = {maxBars:24, minSegmentBars:3, confirmationBars:2, flatBars:5};
+const STABLE_SPY_GROUPING = {maxBars:48, minSegmentBars:5, confirmationBars:3, flatBars:8};
 export const RENKO_BRICK_ATR = Object.freeze({min:.10, max:3, step:.05, default:.50});
 const AUTO_LOOKBACK = 12;
 const AUTO_MIN = .35;
 const AUTO_MAX = .85;
-const FLAT_BARS = 5;
 const finite = Number.isFinite;
 
 function isBand(row) {
@@ -56,7 +54,7 @@ function brickSize(row, atrByTime, multiplier) {
 }
 
 // Only closed WLR midpoints advance the anchor or set the next brick size.
-function renkoDirections(points, closed, atrByTime, brickMode, manualAtr) {
+function renkoDirections(points, closed, atrByTime, brickMode, manualAtr, flatBars, smoothSize) {
   const multiplierAt = index => brickMode === 'auto' ? autoBrickAtr(points, index) : manualAtr;
   let anchor = midpoint(points[0]);
   let multiplier = multiplierAt(0), size = brickSize(points[0], atrByTime, multiplier);
@@ -72,25 +70,27 @@ function renkoDirections(points, closed, atrByTime, brickMode, manualAtr) {
       anchor += sign * bricks * size;
       previousBrickDirection = sign;
       latestBrick = i;
-      multiplier = multiplierAt(i);
-      size = brickSize(row, atrByTime, multiplier);
+      const targetAtr = multiplierAt(i);
+      const targetSize = brickSize(row, atrByTime, targetAtr);
+      size = smoothSize ? (size + targetSize) / 2 : targetSize;
+      multiplier = targetAtr * (size / targetSize);
     }
-    directions.push(i - latestBrick >= FLAT_BARS ? 0 : previousBrickDirection);
+    directions.push(i - latestBrick >= flatBars ? 0 : previousBrickDirection);
   }
   return {directions, multiplier};
 }
 
-function classifySegments(points, directions, closed, last, step) {
+function classifySegments(points, directions, closed, last, step, {minSegmentBars, confirmationBars}) {
   const confirmed = [];
   let start = 0, direction = null, pending = null, directionSince = null;
-  for (let i = MIN_SEGMENT_BARS; i < closed; i++) {
+  for (let i = minSegmentBars; i < closed; i++) {
     const next = directions[i];
     if (next === direction) {
       pending = null;
       continue;
     }
     if (pending?.direction !== next) pending = {direction: next, first: i};
-    if (i - pending.first + 1 < CONFIRMATION_BARS) continue;
+    if (i - pending.first + 1 < confirmationBars) continue;
     if (direction === null) {
       direction = next;
       directionSince = points[i].t + step;
@@ -98,7 +98,7 @@ function classifySegments(points, directions, closed, last, step) {
       continue;
     }
 
-    const pivot = Math.max(start + MIN_SEGMENT_BARS, pending.first - 1);
+    const pivot = Math.max(start + minSegmentBars, pending.first - 1);
     if (pivot >= i) continue;
     const confirmedAt = points[i].t + step;
     confirmed.push({start, end: pivot, direction, confirmedAt});
@@ -112,31 +112,36 @@ function classifySegments(points, directions, closed, last, step) {
 }
 
 // Limit each candle envelope to a short Renko group.
-function groupForDisplay(points, segments, closed, minimumIndex, directionSince, step, candlesByTime) {
+function groupForDisplay(points, segments, {closed, minimumIndex, directionSince, step, candlesByTime, maxBars, stable}) {
   const groups = [];
   let group = [];
   function emit() {
     if (!group.length) return;
     const first = group[0].start;
     const last = group.at(-1).end;
-    const model = {
-      points: points.slice(first, last + 1),
-      closed: Math.min(closed, last + 1) - first,
-      segments: group.map(segment => ({...segment, start: segment.start - first, end: segment.end - first}))
-    };
-    groups.push({...model, geometry: fitAngleGroup(model, candlesByTime)});
+    if (last > minimumIndex) {
+      const model = {
+        points: points.slice(first, last + 1),
+        closed: Math.min(closed, last + 1) - first,
+        visibleStart: Math.max(0, minimumIndex - first),
+        segments: group.map(segment => ({...segment, start: segment.start - first, end: segment.end - first}))
+      };
+      const fit = stable ? fitStableAngleGroup : fitAngleGroup;
+      groups.push({...model, geometry: fit(model, candlesByTime)});
+    }
     group = [];
   }
   for (const segment of segments) {
-    let start = Math.max(segment.start, minimumIndex);
+    // Fix SPY group boundaries before clipping the visible 14-day window.
+    let start = stable ? segment.start : Math.max(segment.start, minimumIndex);
     while (start < segment.end) {
       const groupStart = group[0]?.start ?? start;
-      const end = Math.min(segment.end, groupStart + MAX_GROUP_BARS);
+      const end = Math.min(segment.end, groupStart + maxBars);
       const confirmedAt = segment.confirmedAt ??
         (directionSince !== null && end < closed && end < segment.end
           ? Math.max(directionSince, points[end].t + step) : null);
       group.push({start, end, direction: segment.direction, confirmedAt});
-      if (group.length >= MAX_GROUP_SEGMENTS || end - groupStart >= MAX_GROUP_BARS) emit();
+      if (group.length >= MAX_GROUP_SEGMENTS || end - groupStart >= maxBars) emit();
       start = end;
     }
   }
@@ -144,15 +149,18 @@ function groupForDisplay(points, segments, closed, minimumIndex, directionSince,
   return groups;
 }
 
-export function angleBandSegments(bands, {step, now, candles = [], atrByTime = new Map(), brickMode = 'manual', brickAtr = RENKO_BRICK_ATR.default}) {
+export function angleBandSegments(bands, {step, now, candles = [], atrByTime = new Map(), brickMode = 'manual', brickAtr = RENKO_BRICK_ATR.default, stableSpy = false}) {
   if (!finite(step) || step <= 0 || !finite(now)) return [];
+  const stable = stableSpy && brickMode === 'auto';
+  const grouping = stable ? STABLE_SPY_GROUPING : STANDARD_GROUPING;
   const latest = bands.findLast(row => finite(row?.t) && row.t <= now);
   if (!latest) return [];
   const endTime = Math.min(now, latest.t + step);
   const cutoff = endTime - LOOKBACK_MS;
   const candlesByTime = new Map();
+  const candleCutoff = stable ? cutoff - grouping.maxBars * step : cutoff;
   for (const candle of candles) {
-    if (candle.t >= cutoff && candle.t + step <= now) candlesByTime.set(candle.t, candle);
+    if (candle.t >= candleCutoff && candle.t + step <= now) candlesByTime.set(candle.t, candle);
   }
   const groups = [];
   const manualAtr = normalizeRenkoBrickAtr(brickAtr);
@@ -165,14 +173,16 @@ export function angleBandSegments(bands, {step, now, candles = [], atrByTime = n
     if (windowStart < 0) return;
     const firstOpen = run.findIndex(row => row.t + step > now);
     const closed = firstOpen < 0 ? run.length : firstOpen;
-    if (closed < MIN_SEGMENT_BARS + 1) return;
+    if (closed < grouping.minSegmentBars + 1) return;
     const last = Math.min(closed, run.length - 1);
-    const {directions, multiplier} = renkoDirections(run, closed, atrByTime, brickMode, manualAtr);
-    const {confirmed, tail, directionSince} = classifySegments(run, directions, closed, last, step);
+    const {directions, multiplier} = renkoDirections(run, closed, atrByTime, brickMode, manualAtr, grouping.flatBars, stable);
+    const {confirmed, tail, directionSince} = classifySegments(run, directions, closed, last, step, grouping);
     if (run[last].t < latest.t && last < closed && directionSince !== null) {
       tail.confirmedAt = Math.max(directionSince, run[last].t + step);
     }
-    const display = groupForDisplay(run, [...confirmed, tail], closed, windowStart, directionSince, step, candlesByTime);
+    const display = groupForDisplay(run, [...confirmed, tail], {
+      closed, minimumIndex: windowStart, directionSince, step, candlesByTime, maxBars: grouping.maxBars, stable
+    });
     if (display.length && run[last].t === latest.t) display.at(-1).brickAtr = multiplier;
     groups.push(...display);
   }
@@ -186,8 +196,7 @@ export function angleBandSegments(bands, {step, now, candles = [], atrByTime = n
   return groups;
 }
 
-// Keep the Renko shape and fit each rail independently to the candle wicks.
-function fitAngleGroup({points, closed, segments}, candlesByTime) {
+function wlrSlope({points, closed, segments}) {
   const rates = [];
   for (const segment of segments) {
     const end = Math.min(segment.end, closed - 1);
@@ -195,8 +204,14 @@ function fitAngleGroup({points, closed, segments}, candlesByTime) {
     const rate = segment.direction * (midpoint(points[end]) - midpoint(points[segment.start])) / (end - segment.start);
     if (rate > 0) rates.push(rate);
   }
-  const pricePerBar = rates.length ? median(rates) :
-    median(points.slice(0, closed).map(row => (row.upper - row.lower) / 2)) / MAX_GROUP_BARS;
+  return rates.length ? median(rates) : null;
+}
+
+// Fit the original rails to the full range of candle wicks.
+function fitAngleGroup(model, candlesByTime) {
+  const {points, closed, segments} = model;
+  const pricePerBar = wlrSlope(model) ??
+    median(points.slice(0, closed).map(row => (row.upper - row.lower) / 2)) / STANDARD_GROUPING.maxBars;
   let relativePrice = midpoint(points[0]);
   let resistanceOffset = -Infinity, supportOffset = Infinity;
   const relativeSegments = [];
@@ -224,13 +239,71 @@ function fitAngleGroup({points, closed, segments}, candlesByTime) {
   };
 }
 
+function percentile(values, p) {
+  const sorted = [...values].sort((a, b) => a - b);
+  const rank = (sorted.length - 1) * p;
+  const base = Math.floor(rank);
+  return sorted[base] + (sorted[Math.ceil(rank)] - sorted[base]) * (rank - base);
+}
+
+// Keep Renko turns, estimate their slope from candle bodies, then fit the wick percentiles.
+function fitStableAngleGroup(model, candlesByTime) {
+  const {points, closed, segments} = model;
+  const samples = [];
+  let position = 0;
+  const relativeSegments = [];
+  for (const segment of segments) {
+    const from = position;
+    position += segment.direction * (segment.end - segment.start);
+    for (let index = segment.start; index <= segment.end && index < closed; index++) {
+      if (index > 0 && index === segment.start) continue;
+      const candle = candlesByTime.get(points[index].t);
+      if (!candle || ![candle.o, candle.c, candle.h, candle.l].every(finite) || candle.h < candle.l) return null;
+      samples.push({
+        position: from + segment.direction * (index - segment.start),
+        bodyCenter: (candle.o + candle.c) / 2,
+        high: candle.h,
+        low: candle.l
+      });
+    }
+    relativeSegments.push({...segment, from, to: position});
+  }
+  if (!samples.length) return null;
+
+  const slopes = [];
+  for (let first = 0; first < samples.length; first++) {
+    for (let last = first + 1; last < samples.length; last++) {
+      const a = samples[first], b = samples[last], distance = b.position - a.position;
+      if (Math.abs(distance) >= 4) slopes.push((b.bodyCenter - a.bodyCenter) / distance);
+    }
+  }
+  const slope = slopes.length ? Math.max(0, median(slopes)) : wlrSlope(model) ?? 0;
+  const tail = samples.length >= 20 ? .05 : 0;
+  const resistance = percentile(samples.map(row => row.high - row.position * slope), 1 - tail);
+  const support = percentile(samples.map(row => row.low - row.position * slope), tail);
+  return {
+    segments: relativeSegments.map(({from, to, ...segment}) => ({
+      ...segment,
+      resistanceFrom: from * slope + resistance,
+      resistanceTo: to * slope + resistance,
+      supportFrom: from * slope + support,
+      supportTo: to * slope + support
+    }))
+  };
+}
+
 export function projectAngleBands(model, timeToX, priceToY) {
   if (!model?.geometry) return [];
   return model.geometry.segments.flatMap(segment => {
-    const x1 = timeToX(model.points[segment.start].t / 1000);
+    const start = Math.max(segment.start, model.visibleStart ?? 0);
+    if (start >= segment.end) return [];
+    const x1 = timeToX(model.points[start].t / 1000);
     const x2 = timeToX(model.points[segment.end].t / 1000);
-    const upper = {y1: priceToY(segment.resistanceFrom), y2: priceToY(segment.resistanceTo)};
-    const lower = {y1: priceToY(segment.supportFrom), y2: priceToY(segment.supportTo)};
+    const fraction = (start - segment.start) / (segment.end - segment.start);
+    const upperStart = segment.resistanceFrom + fraction * (segment.resistanceTo - segment.resistanceFrom);
+    const lowerStart = segment.supportFrom + fraction * (segment.supportTo - segment.supportFrom);
+    const upper = {y1: priceToY(upperStart), y2: priceToY(segment.resistanceTo)};
+    const lower = {y1: priceToY(lowerStart), y2: priceToY(segment.supportTo)};
     if (x2 <= x1 || ![x1, x2, upper.y1, upper.y2, lower.y1, lower.y2].every(finite)) return [];
     return [{...segment, x1, x2, upper, lower}];
   });
@@ -250,7 +323,7 @@ export function mountWlrAngleBands({chart, price}) {
     context.lineWidth = 2;
     context.lineCap = 'round';
     for (const model of groups) {
-      const left = timeToX(model.points[0].t / 1000), right = timeToX(model.points.at(-1).t / 1000);
+      const left = timeToX(model.points[model.visibleStart ?? 0].t / 1000), right = timeToX(model.points.at(-1).t / 1000);
       if (!finite(left) || !finite(right) || left > mediaSize.width || right < 0) continue;
       for (const segment of projectAngleBands(model, timeToX, priceToY)) {
         context.setLineDash(segment.confirmedAt === null ? [5, 4] : []);

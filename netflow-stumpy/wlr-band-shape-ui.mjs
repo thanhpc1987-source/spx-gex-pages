@@ -1,5 +1,5 @@
 import {WLR_BAND_MODES} from './wlr-band-shape.mjs?v=20261129-band-shape1';
-import {WLR_ANGLE_MODE,WLR_RENKO_DAYS,RENKO_BRICK_ATR,normalizeRenkoBrickAtr} from './wlr-band-angle.mjs?v=20261220-wlr-renko14d1';
+import {WLR_ANGLE_MODE,WLR_RENKO_DAYS,RENKO_BRICK_ATR,normalizeRenkoBrickAtr} from './wlr-band-angle.mjs?v=20261220-spy-renko-spx1';
 
 const KEY='netflow:wlr-band-shape:v1';
 const MODE_LABELS=[['original','Gốc'],['segments','Nối đoạn'],['zigzag','Zigzag'],[WLR_ANGLE_MODE,'Zigzag 3 đoạn · Renko']];
@@ -16,7 +16,7 @@ export function mountWlrBandShape({document,storage,onChange}){
     select.append(option);
   }
   select.value='segments';
-  label.title='Chỉ đổi hình hai biên WLR. Zigzag 3 đoạn dùng Renko để lọc đường giữa WLR trong '+WLR_RENKO_DAYS+' ngày gần nhất. Mỗi cụm có tối đa ba đoạn tăng, giảm hoặc đi ngang theo thời gian và giá. Biên trên là kháng cự theo đỉnh râu nến, biên dưới là hỗ trợ theo đáy râu nến của nhóm đã đóng. Nét liền đã xác nhận hướng, nét đứt đang hình thành. Đường giữa và tín hiệu giữ công thức gốc.';
+  label.title='Chỉ đổi hình hai biên WLR. Zigzag 3 đoạn dùng Renko để lọc đường giữa WLR trong '+WLR_RENKO_DAYS+' ngày gần nhất. Mỗi cụm có tối đa ba đoạn tăng, giảm hoặc đi ngang theo thời gian và giá. Biên trên là kháng cự theo đỉnh râu nến, biên dưới là hỗ trợ theo đáy râu nến của nhóm đã đóng. SPY M15 tự động dùng phân vị râu nến và nhóm tối đa 48 nến. Nét liền đã xác nhận hướng, nét đứt đang hình thành. Đường giữa và tín hiệu giữ công thức gốc.';
   label.append('Biên WLR: ',select);
 
   const referenceLabel=document.createElement('label'),reference=document.createElement('input');
@@ -37,7 +37,7 @@ export function mountWlrBandShape({document,storage,onChange}){
   }
   brickMode.value='manual';
   modeLabel.append('Viên Renko ',brickMode);
-  modeLabel.title='Tự động dùng 0,35–0,85 × ATR14 theo 12 nến WLR đã đóng. Viên lớn hơn khi WLR đổi hướng nhiều.';
+  modeLabel.title='Mục tiêu tự động là 0,35–0,85 × ATR14 theo 12 nến WLR đã đóng. SPY M15 lấy trung bình kích thước viên đang dùng và viên mục tiêu.';
 
   const atrLabel=document.createElement('label'),brickAtr=document.createElement('input');
   atrLabel.className='compact-control';

@@ -1,6 +1,6 @@
 import {shapeWlrBands,priorBandAtr,wlrBandPlotData} from './wlr-band-shape.mjs?v=20261129-body-div1';
-import {mountWlrBandShape} from './wlr-band-shape-ui.mjs?v=20261220-wlr-renko14d1';
-import {WLR_ANGLE_MODE,WLR_RENKO_DAYS,angleBandSegments,mountWlrAngleBands} from './wlr-band-angle.mjs?v=20261220-wlr-renko14d1';
+import {mountWlrBandShape} from './wlr-band-shape-ui.mjs?v=20261220-spy-renko-spx1';
+import {WLR_ANGLE_MODE,WLR_RENKO_DAYS,angleBandSegments,mountWlrAngleBands} from './wlr-band-angle.mjs?v=20261220-spy-renko-spx1';
 let wlrBandShapeControl,wlrAngleLayer;
 import {mountSpyBodyDivergence} from './spy-body-divergence-ui.mjs?v=20261129-body-div-independent1';
 let spyBodyDivergenceLayer;
@@ -604,7 +604,8 @@ function updateAbaBandColors(){
   const atrByTime=mode==='original'?undefined:priorBandAtr(candles,step);
   const shaped=shapeWlrBands(bands,{mode:angleMode?'original':mode,step,now,atrByTime});
   const brickSettings=wlrBandShapeControl?.brickSettings();
-  const angle=angleMode&&visible?angleBandSegments(bands,{step,now,candles,atrByTime,...brickSettings}):[];
+  const stableSpy=$('symbol').value==='SPYUSDT'&&$('interval').value==='15m';
+  const angle=angleMode&&visible?angleBandSegments(bands,{step,now,candles,atrByTime,...brickSettings,stableSpy}):[];
   wlrBandShapeControl?.updateBrickReadout(angle.at(-1)?.brickAtr);
   const wlrBandColors=$('wlr-band-colors')?.checked??true,followSpyV=$('wlr-band-spy-v-colors')?.checked??false,inverseMode=$('wlr-band-inverse-correlation-colors')?.checked??false,inverseThreshold=Number($('wlr-band-inverse-correlation-threshold')?.value??WLR_INVERSE_CORR_DEFAULT);
   const bandColor=(field,r)=>!wlrBandColors?'rgba(145,165,189,.35)':inverseMode&&wlrInverseCorrelationMap.get(r.t)<=inverseThreshold?'#f6c85f':followSpyV?(spyBodyColorMap.get(r.t)??'#68778a'):wlrBandColor(field,r.slope,false,true);
