@@ -5,14 +5,14 @@ import {drawGex} from './gex-profile.mjs?v=20261201-rth15';
 import {gexPotentialCurve} from './gex-potential.mjs?v=20261130-gex-auto8';
 import {SpectrumPrimitive} from './spectrum-primitive.mjs?v=20261104-oi-smooth1';
 import {gexAccelerationZones} from './gex-acceleration-zones.mjs?v=20261216-rth-zones2';
-import {mountGex0dteCompare} from './gex-0dte-compare-pair.mjs?v=20261220-0dtepair1';
+import {mountGex0dteCompare} from './gex-0dte-compare-pair.mjs?v=20261220-gexsetup2';
 import {gexDexZones,drawGexDexZones} from './gex-dex-zones-pair.mjs?v=20261220-0dtezones2';
 const VISIBLE_KEY='netflow:gex:visible:v1';
 const DOTS_KEY='netflow:gex:dots:v1';
 const LINE_KEY='netflow:gex:paired-potential-line:v1';
 const RTH_ZONES_KEY='netflow:gex:rth-zones:v1';
 const GEX_DEX_ZONES_KEY='netflow:gex-dex:zones:v1';
-export function mountGex({chart,price,context}){
+export function mountGex({chart,price,context,chartSetup=null}){
   const label=document.createElement('label');
   label.innerHTML='<input id="gex-spectrum-toggle" type="checkbox">Phổ 0DTE';
   const anchor=document.getElementById('alignment')?.closest('label');
@@ -35,13 +35,24 @@ export function mountGex({chart,price,context}){
   toggle.checked=true;
   try{
     const saved=globalThis.localStorage.getItem(VISIBLE_KEY);
-    const setup=JSON.parse(globalThis.localStorage.getItem('netflow-rth-lite:chart-setup:v1')||'null');
+    const setup=chartSetup??JSON.parse(globalThis.localStorage.getItem('netflow-rth-lite:chart-setup:v1')||'null');
     toggle.checked=saved!==null&&saved!==undefined?saved!=='false':setup?.controls?.['gex-spectrum-toggle']??setup?.gex?.enabled??true;
     const savedDots=globalThis.localStorage.getItem(DOTS_KEY);
     dotsToggle.checked=savedDots!==null&&savedDots!==undefined?savedDots!=='false':setup?.gex?.dotsEnabled??true;
     const savedLine=globalThis.localStorage.getItem(LINE_KEY);
     lineToggle.checked=savedLine!==null&&savedLine!==undefined?savedLine==='true':setup?.gex?.pairedPotentialLinesEnabled??true;
   }catch{}
+  const savedGex=chartSetup?.gex?.version>=11?chartSetup.gex:null;
+  if(savedGex){
+    for(const [node,value] of [
+      [leftToggle,savedGex.spx0dteGexEnabled],[toggle,savedGex.enabled],
+      [lineToggle,savedGex.pairedPotentialLinesEnabled],[dotsToggle,savedGex.dotsEnabled],
+      [rthZonesToggle,savedGex.rthZonesEnabled],[srZonesToggle,savedGex.srZonesEnabled]
+    ]){
+      if(typeof value==='boolean')node.checked=value;
+    }
+    if(typeof savedGex.panelOpen==='boolean')settings.open=savedGex.panelOpen;
+  }
   function dynamic(state,snapshot){
     if(!dotsToggle.checked||!lineToggle.checked||state.symbol!=='SPYUSDT')return null;
     const time=state.now??Date.now(),bar=state.bars?.at(-1);
@@ -124,39 +135,45 @@ export function mountGex({chart,price,context}){
     summary.textContent='Phổ 0DTE · '+(toggle.checked?'BẬT':'TẮT');
     primitive.redraw();
   }
-  function saveSetup(){
+  function persistVisibility(){
     try{localStorage.setItem('netflow:gex:spx0dte-visible:v1',String(leftToggle.checked));globalThis.localStorage.setItem(VISIBLE_KEY,String(toggle.checked));globalThis.localStorage.setItem(LINE_KEY,String(lineToggle.checked));globalThis.localStorage.setItem(DOTS_KEY,String(dotsToggle.checked));}catch{throw Error('Không lưu được lựa chọn hiển thị GEX.');}
     try{globalThis.localStorage.setItem(RTH_ZONES_KEY,String(rthZonesToggle.checked));}catch{}
     try{globalThis.localStorage.setItem(GEX_DEX_ZONES_KEY,String(srZonesToggle.checked));}catch{}
-    return {version:10,source:'TRADYTICS',symbol:'SPX',group:'spx0dte+spy0dte',spx0dteGexEnabled:leftToggle.checked,enabled:toggle.checked,dexEnabled:false,dexLineEnabled:false,lineEnabled:lineToggle.checked,pairedPotentialLinesEnabled:lineToggle.checked,dotsEnabled:dotsToggle.checked,rthZonesEnabled:rthZonesToggle.checked,srZonesEnabled:srZonesToggle.checked};
   }
-  leftToggle.addEventListener('change',()=>{update({refresh:false});try{saveSetup();}catch{}});
-  toggle.addEventListener('change',()=>{update({refresh:false});try{saveSetup();}catch{}});
-  panelToggle.addEventListener('change',()=>{toggle.checked=panelToggle.checked;update({refresh:false});try{saveSetup();}catch{}});
-  lineToggle.addEventListener('change',()=>{update({refresh:false});void refreshDots();try{saveSetup();}catch{}});
-  dotsToggle.addEventListener('change',()=>{update({refresh:false});void refreshDots();try{saveSetup();}catch{}});
+  async function saveSetup(){
+    const panel=await profilePanel;
+    if(!panel)throw Error('Bảng Phổ 0DTE chưa sẵn sàng.');
+    return {version:11,source:'TRADYTICS',symbol:'SPX',group:'spx0dte+spy0dte',spx0dteGexEnabled:leftToggle.checked,enabled:toggle.checked,dexEnabled:false,dexLineEnabled:false,lineEnabled:lineToggle.checked,pairedPotentialLinesEnabled:lineToggle.checked,dotsEnabled:dotsToggle.checked,rthZonesEnabled:rthZonesToggle.checked,srZonesEnabled:srZonesToggle.checked,panelOpen:settings.open,profile:panel.captureSetup()};
+  }
+  leftToggle.addEventListener('change',()=>{update({refresh:false});try{persistVisibility();}catch{}});
+  toggle.addEventListener('change',()=>{update({refresh:false});try{persistVisibility();}catch{}});
+  panelToggle.addEventListener('change',()=>{toggle.checked=panelToggle.checked;update({refresh:false});try{persistVisibility();}catch{}});
+  lineToggle.addEventListener('change',()=>{update({refresh:false});void refreshDots();try{persistVisibility();}catch{}});
+  dotsToggle.addEventListener('change',()=>{update({refresh:false});void refreshDots();try{persistVisibility();}catch{}});
   const publishZoneToggle=(zone,enabled)=>{if(typeof CustomEvent==='function')globalThis.dispatchEvent?.(new CustomEvent('netflow:gex-zone-visibility',{detail:{zone,enabled}}));};
   globalThis.addEventListener?.('netflow:gex-zone-visibility',event=>{
     if(event.detail?.zone==='rth')rthZonesToggle.checked=Boolean(event.detail.enabled);
     if(event.detail?.zone==='sr')srZonesToggle.checked=Boolean(event.detail.enabled);
     if(!['rth','sr'].includes(event.detail?.zone))return;
-    update({refresh:false});try{saveSetup();}catch{}
+    update({refresh:false});try{persistVisibility();}catch{}
   });
-  rthZonesToggle.addEventListener('change',()=>{publishZoneToggle('rth',rthZonesToggle.checked);update({refresh:false});try{saveSetup();}catch{}});
-  srZonesToggle.addEventListener('change',()=>{publishZoneToggle('sr',srZonesToggle.checked);update({refresh:false});try{saveSetup();}catch{}});
+  rthZonesToggle.addEventListener('change',()=>{publishZoneToggle('rth',rthZonesToggle.checked);update({refresh:false});try{persistVisibility();}catch{}});
+  srZonesToggle.addEventListener('change',()=>{publishZoneToggle('sr',srZonesToggle.checked);update({refresh:false});try{persistVisibility();}catch{}});
   globalThis.addEventListener?.('netflow:gex-0dte-pair',event=>{
     const detail=event.detail;if(!detail?.pair)return;
     zeroDtePair=detail.pair;zeroDteRange=[0,1,2,5].includes(Number(detail.rangePct))?Number(detail.rangePct):5;
     syncAccelerationLines();primitive.redraw();
   });
-  void mountGex0dteCompare(settings.querySelector('.gex-panel'), {
+  const profilePanel=mountGex0dteCompare(settings.querySelector('.gex-panel'), {
+    savedSetup:savedGex?.profile,
+    restoreVisibility:!savedGex,
     enableProfiles({left, right}) {
       if (left) leftToggle.checked = true;
       if (right) toggle.checked = true;
       update({refresh:false});
-      try { saveSetup(); } catch {}
+      try { persistVisibility(); } catch {}
     }
-  });
+  }).catch(()=>null);
   update();return {update,saveSetup};
 }
 

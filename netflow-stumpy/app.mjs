@@ -5,7 +5,7 @@ import {mountSpyBodyDivergence} from './spy-body-divergence-ui.mjs?v=20261129-bo
 let spyBodyDivergenceLayer;
 import {mountPriceWedges} from './price-wedge-ui.mjs?v=20261129-wedge1';
 let priceWedgeLayer;
-import {mountGex} from './gex-ui-pair.mjs?v=20261220-rthlabels3';
+import {mountGex} from './gex-ui-pair.mjs?v=20261220-gexsetup2';
 let gexLayer;let gexFlowState={};
 import {clusterTakerNf} from './cluster-taker-nf.mjs?v=20261218-candle-body-live2';
 import {clusterCandleBody} from './cluster-candle-body.mjs?v=20261218-candle-body-live2';
@@ -226,7 +226,7 @@ function setupChartActions(){
   for(const [id,label,value] of [['chart-frame-m15','M15','15m'],['chart-frame-h1','H1','1h']]){const button=document.createElement('button');button.id=id;button.type='button';button.textContent=label;button.dataset.interval=value;button.setAttribute('aria-pressed','false');button.title=`Chuyển biểu đồ sang khung ${label}`;button.onclick=()=>{if($('interval').value!==value){$('interval').value=value;updateH1TrendAgeReadout();refresh(true);}syncChartFrameButtons();syncDisplayModeButtons();};frame.append(button);}
   live.insertAdjacentElement('afterend',frame);
   const half=document.createElement('button');half.id='chart-fit-half';half.type='button';half.title='Hiển thị các nến trong 0,5 ngày gần nhất';half.textContent='Fit 0.5 ngày';live.insertAdjacentElement('afterend',half);
-  const save=document.createElement('button');save.id='chart-save';save.type='button';save.title='Lưu toàn bộ lựa chọn, tỷ lệ kích thước các pane và vùng thời gian đang xem trên trình duyệt này';save.textContent='Lưu setup';save.setAttribute('aria-live','polite');half.insertAdjacentElement('afterend',save);
+  const save=document.createElement('button');save.id='chart-save';save.type='button';save.title='Lưu lựa chọn biểu đồ, Phổ 0DTE, tỷ lệ các ô và vùng thời gian trên trình duyệt này';save.textContent='Lưu setup';save.setAttribute('aria-live','polite');half.insertAdjacentElement('afterend',save);
   const vix=$('chart-vix-quote');if(vix)live.insertAdjacentElement('afterend',vix);
   const alignmentLabel=$('alignment')?.closest('label');if(alignmentLabel){alignmentLabel.lastChild.textContent='SPY V Δ nến';alignmentLabel.dataset.pane='strength-spy-v';alignmentLabel.title='Histogram Delta / SMA20(volume): vẽ trực tiếp giá trị chuẩn hóa, không chia 2 và không chặn ±1; spike +3 và +5 giữ đúng biên độ. Thang histogram riêng đối xứng quanh 0. Màu theo dấu SPY V: dương xanh, âm đỏ, bằng 0 hoặc thiếu dữ liệu màu xám.';}
   const compositeLabel=$('composite')?.closest('label');if(compositeLabel)compositeLabel.title='Σ C Taker NF tích lũy có dấu từ đúng mã đang chọn ở Nguồn Strength (SPY, QQQ hoặc Composite = SPY + QQQ), theo cụm màu SPY V thân nến; đổi màu hoặc thiếu dữ liệu thì bắt đầu lại. Cập nhật cả nến live khoảng 3 giây; cột live có thể thay đổi đến khi đóng. Màu theo dấu tổng NF: dương xanh, âm đỏ, bằng 0 xám; thang riêng đối xứng chung tâm 0 với Strength.';
@@ -292,10 +292,12 @@ function restoreSavedPriceRanges(){
     requestAnimationFrame(()=>{chart.priceScale('right',index).applyOptions({autoScale:false});item.applyOptions({autoscaleInfoProvider:original??(provider=>provider())});});
   });
 }
-function saveChartSetup(){
+async function saveChartSetup(){
   const button=$('chart-save');
+  if(!button||button.disabled)return;
+  button.disabled=true;
   try{
-    const gex=gexLayer?.saveSetup();
+    const gex=await gexLayer?.saveSetup();
     const paneHeightRatios=capturePaneHeightRatios(chart);
     if(!paneHeightRatios)throw Error('Chưa đo được kích thước pane; chờ chart hiển thị rồi lưu lại');
     const controls={};for(const id of SETUP_CONTROL_IDS){const node=$(id);if(node)controls[id]=node.type==='checkbox'?node.checked:node.value;}
@@ -303,12 +305,15 @@ function saveChartSetup(){
     const logicalRange=chart.timeScale().getVisibleLogicalRange(),priceRanges=capturePriceRanges();
     const tkV2Saved=daoV2Stats?daoV2Stats.saveSetup():true;
     localStorage.setItem(SETUP_STORAGE_KEY,JSON.stringify({...readChartSetup(),version:1,savedAt:Date.now(),controls:{...controls,...(gex?{'gex-spectrum-toggle':gex.enabled}:{})},timeRange,logicalRange,priceRanges,...(paneHeightRatios?{paneHeightRatios}:{}),...(gex?{gex}:{})}));
-    const verified=readChartSetup()?.paneHeightRatios;
+    const restoredSetup=readChartSetup();
+    if(gex&&JSON.stringify(restoredSetup?.gex)!==JSON.stringify(gex))throw Error('Chưa xác nhận được lựa chọn Phổ 0DTE đã lưu.');
+    const verified=restoredSetup?.paneHeightRatios;
     if(!verified||verified.length!==paneHeightRatios.length||verified.some((ratio,index)=>ratio!==paneHeightRatios[index]))throw Error('Chưa xác nhận được tỷ lệ pane đã lưu; hãy thử lại');
     button.textContent='✓ '+paneHeightRatios.map(ratio=>Math.round(ratio*100)).join('/')+'%';
     button.title='Đã lưu setup chart trên trình duyệt này · tỷ lệ pane Giá / SPY V / C Taker NF: '+paneHeightRatios.map(ratio=>(ratio*100).toFixed(1)+'%').join(' / ')+(tkV2Saved?'':' · Phần setup TK V₂ chưa lưu được; xem trạng thái riêng của TK V₂.');
   }catch(error){button.textContent='Không lưu được';button.title=error.message;}
-  clearTimeout(saveSetupTimer);saveSetupTimer=setTimeout(()=>{button.textContent='Lưu setup';button.title='Lưu toàn bộ lựa chọn, tỷ lệ kích thước các pane và vùng thời gian đang xem trên trình duyệt này';},1800);
+  finally{button.disabled=false;}
+  clearTimeout(saveSetupTimer);saveSetupTimer=setTimeout(()=>{button.textContent='Lưu setup';button.title='Lưu lựa chọn biểu đồ, Phổ 0DTE, tỷ lệ các ô và vùng thời gian trên trình duyệt này';},1800);
 }
 
 function restoreSavedPaneLayout(){
@@ -1127,7 +1132,7 @@ if(init()){
   nfLabel.append(nfInput,'C Taker NF · SPY mượt ',nfWindow);nfLabel.title='Line trong pane SPY trên SPY M15: NF SPY thật, chuẩn hóa SMA20, cộng 4/8 nến, EWMA tự thích ứng, nền 500. Chỉ nến đóng; thiếu SPY thì ngắt. Histogram NF tích lũy theo cụm màu SPY V thân nến để đối chiếu.';spyBodyLabel.after(nfLabel);
   nfInput.onchange=()=>render(false);nfWindow.onchange=()=>render(false);
   tpoLayer=mountTpo({chart,price,controls:document.querySelector('.toggles'),host:$('chart'),get:getJSON,context:()=>({symbol:$('symbol').value,interval:$('interval').value,bars:rows[$('symbol').value]??[],now:cache?.serverTime??Date.now()})});
-  gexLayer=mountGex({chart,price,context:()=>({...gexFlowState,live:isChartLive(),symbol:$('symbol').value,anchor:exposureAnchorTime,bars:rows[$('symbol').value]??[],step:STEPS[$('interval').value],now:Date.now()+serverOffsetMs})});
+  gexLayer=mountGex({chart,price,chartSetup:readChartSetup(),context:()=>({...gexFlowState,live:isChartLive(),symbol:$('symbol').value,anchor:exposureAnchorTime,bars:rows[$('symbol').value]??[],step:STEPS[$('interval').value],now:Date.now()+serverOffsetMs})});
   SETUP_CONTROL_IDS.push(...TPO_CONTROL_IDS);
   restoreSavedSetup();syncChartFrameButtons();
   wlrBandShapeControl.restore(readChartSetup());

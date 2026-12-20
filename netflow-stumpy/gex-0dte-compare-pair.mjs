@@ -225,7 +225,7 @@ async function readApiKey() {
   return new TextDecoder().decode(bytes);
 }
 
-export async function mountGex0dteCompare(field, {enableProfiles = () => {}} = {}) {
+export async function mountGex0dteCompare(field, {enableProfiles = () => {}, savedSetup = null, restoreVisibility = true} = {}) {
   const section = document.createElement('section');
   section.className = 'gex-0dte-compare';
   section.innerHTML = '<h3>Hai phổ GEX 0DTE</h3>' +
@@ -273,6 +273,8 @@ export async function mountGex0dteCompare(field, {enableProfiles = () => {}} = {
   let held = Boolean(initial?.held), revision = 0, busy = false;
   let lastSlot = '', localBudget = {day:'', count:0};
   let writes = Promise.resolve();
+  if (RANGES.includes(savedSetup?.range)) range = savedSetup.range;
+  if (['pair', 'left', 'right'].includes(savedSetup?.scope)) scopeInput.value = savedSetup.scope;
   rangeSelect.value = String(range);
 
   function showUsage() {
@@ -533,7 +535,7 @@ export async function mountGex0dteCompare(field, {enableProfiles = () => {}} = {
       void runApi(['left','right'], slot);
     }
   }
-  if (held) enableProfiles({left:Boolean(entries.left), right:Boolean(entries.right)});
+  if (restoreVisibility && held) enableProfiles({left:Boolean(entries.left), right:Boolean(entries.right)});
   if (backup) showSaved(backup, 'Có bản phổ đã lưu');
   else storageStatus.textContent = initial ? 'Đã mở phổ gần nhất trên thiết bị.' : 'Chưa có bản phổ đã lưu.';
   show();
@@ -542,4 +544,5 @@ export async function mountGex0dteCompare(field, {enableProfiles = () => {}} = {
   setInterval(tick, 5000);
   document.addEventListener('visibilitychange', tick);
   for (const event of ['pageshow','focus','online']) globalThis.addEventListener(event, tick);
+  return {captureSetup: () => ({range, scope:scopeInput.value})};
 }
