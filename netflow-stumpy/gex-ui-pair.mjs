@@ -5,6 +5,7 @@ import {drawGex} from './gex-profile.mjs?v=20261201-rth15';
 import {gexPotentialCurve} from './gex-potential.mjs?v=20261130-gex-auto8';
 import {SpectrumPrimitive} from './spectrum-primitive.mjs?v=20261104-oi-smooth1';
 import {gexAccelerationZones} from './gex-acceleration-zones.mjs?v=20261216-rth-zones2';
+import {RthGexLabels} from './gex-rth-labels.mjs?v=20261220-rth-labels1';
 import {mountGex0dteCompare} from './gex-0dte-compare-pair.mjs?v=20261220-gexsetup2';
 import {gexDexZones,drawGexDexZones} from './gex-dex-zones-pair.mjs?v=20261220-0dtezones2';
 const VISIBLE_KEY='netflow:gex:visible:v1';
@@ -18,7 +19,7 @@ export function mountGex({chart,price,context,chartSetup=null}){
   const anchor=document.getElementById('alignment')?.closest('label');
   if(anchor)anchor.after(label);else document.querySelector('.toggles').append(label);
   const toggle=label.querySelector('input'),settings=document.createElement('details');settings.id='gex-settings';
-  settings.innerHTML='<summary>Phổ 0DTE · SPX / SPY</summary><div class="gex-panel"><label class="gex-switch"><input id="spx-0dte-gex-toggle" type="checkbox">Bên trái · SPX GEX 0DTE</label><label class="gex-switch"><input id="gex-panel-toggle" type="checkbox">Bên phải · SPY GEX 0DTE</label><label class="gex-switch"><input id="gex-dex-zones-toggle" type="checkbox">Vùng HT / KC từ GEX</label><label class="gex-switch"><input id="gex-rth-zones-toggle" type="checkbox">Thoát nén RTH → GEX</label><label class="gex-switch"><input id="gex-line-toggle" type="checkbox">Line thế năng GEX</label><label class="gex-switch"><input id="gex-dots-toggle" type="checkbox">Chấm động trên line GEX</label><small id="gex-dynamic-status" role="status"></small><small>Thế năng, chấm và vùng hỗ trợ/kháng cự dùng dữ liệu GEX của hai phổ.</small></div>';
+  settings.innerHTML='<summary>Phổ 0DTE · SPX / SPY</summary><div class="gex-panel"><label class="gex-switch"><input id="spx-0dte-gex-toggle" type="checkbox">Bên trái · SPX GEX 0DTE</label><label class="gex-switch"><input id="gex-panel-toggle" type="checkbox">Bên phải · SPY GEX 0DTE</label><label class="gex-switch"><input id="gex-dex-zones-toggle" type="checkbox">Vùng HT / KC từ GEX</label><label class="gex-switch" title="Vùng thoát nén RTH → GEX"><input id="gex-rth-zones-toggle" type="checkbox">Thoát nén RTH</label><label class="gex-switch"><input id="gex-line-toggle" type="checkbox">Line thế năng GEX</label><label class="gex-switch"><input id="gex-dots-toggle" type="checkbox">Chấm động trên line GEX</label><small id="gex-dynamic-status" role="status"></small><small>Thế năng, chấm và vùng hỗ trợ/kháng cự dùng dữ liệu GEX của hai phổ.</small></div>';
   const style=document.createElement('style');
   style.textContent='#gex-settings summary{cursor:pointer;white-space:nowrap;font-size:12px}#gex-settings .gex-panel{position:fixed;top:78px;right:8px;z-index:210;box-sizing:border-box;width:min(430px,calc(100vw - 16px));max-height:calc(100dvh - 92px);overflow:auto;overscroll-behavior:contain;display:flex;flex-direction:column;gap:10px;padding:12px;background:#101e30;color:#e2e8f0;border:1px solid #4a657f;border-radius:9px;box-shadow:0 8px 26px #0008;white-space:normal}#gex-settings label:not(.gex-switch){display:flex;flex-direction:column;gap:4px;font-size:12px}#gex-settings .gex-switch{display:flex;gap:7px;align-items:center;min-height:32px}#gex-settings select{box-sizing:border-box;width:100%;background:#17283c;color:#e2e8f0;border:1px solid #496178;border-radius:5px;padding:7px;font-size:14px}#gex-settings small,#gex-tradytics-status{font-size:11px;line-height:1.5;white-space:normal;color:#b6c8dd}#gex-settings fieldset{min-width:0;margin:0;padding:9px;border:1px solid #3c536b;display:flex;flex-direction:column;gap:9px}#gex-settings legend{font-size:12px;color:#ffe4a0}#gex-settings button{min-height:36px;white-space:normal}@media(max-width:600px){#gex-settings .gex-panel{top:66px;max-height:calc(100dvh - 80px)}#gex-settings select{font-size:16px}}';
   settings.append(style);document.querySelector('.chart-actions').append(settings);
@@ -108,21 +109,32 @@ export function mountGex({chart,price,context,chartSetup=null}){
       drawGexDexZones({...scope,zones,priceToY,layout:layouts.right});
     }
   });price.attachPrimitive(primitive);
+  const accelerationLabels=new RthGexLabels();
+  price.attachPrimitive(accelerationLabels);
   let accelerationLines=[];
   function syncAccelerationLines(){
     for(const line of accelerationLines)price.removePriceLine?.(line);accelerationLines=[];
     const state=context();
-    if((!toggle.checked&&!leftToggle.checked)||!rthZonesToggle.checked||state.symbol!=='SPYUSDT'||!zeroDtePair||typeof price.createPriceLine!=='function')return;
+    if((!toggle.checked&&!leftToggle.checked)||!rthZonesToggle.checked||state.symbol!=='SPYUSDT'||!zeroDtePair||typeof price.createPriceLine!=='function'){
+      accelerationLabels.setLabels([]);
+      return;
+    }
+    const labels=[];
     const closedBars=state.bars?.filter(bar=>Number.isFinite(state.step)&&bar.t+state.step<=(state.now??Date.now()))??[];
     for(const [name,series,enabled] of [['SPX',zeroDtePair.spx0dte,leftToggle.checked],['SPY',zeroDtePair.spy0dte,toggle.checked]]){
       if(!enabled)continue;
       const profile=overlayGex(series,0,name);if(!profile)continue;
       for(const zone of gexAccelerationZones(closedBars,profile.profile,profile.mapping)){
         const color=zone.direction>0?'#35e5b1':'#ff7c70';
-        accelerationLines.push(price.createPriceLine({price:zone.trigger,color,lineWidth:1,lineStyle:2,axisLabelVisible:true,title:name+(zone.direction>0?' ↑':' ↓')}));
-        accelerationLines.push(price.createPriceLine({price:zone.target,color,lineWidth:2,axisLabelVisible:true,title:name+' →'}));
+        accelerationLines.push(price.createPriceLine({price:zone.trigger,color,lineWidth:1,lineStyle:2,axisLabelVisible:false}));
+        accelerationLines.push(price.createPriceLine({price:zone.target,color,lineWidth:2,axisLabelVisible:false}));
+        labels.push(
+          {price:zone.trigger,text:name+(zone.direction>0?'↑':'↓'),color},
+          {price:zone.target,text:name+'→',color}
+        );
       }
     }
+    accelerationLabels.setLabels(labels);
   }
   function update({refresh=true}={}){
     syncAccelerationLines();
