@@ -45,7 +45,6 @@ import {OiHistory} from './oi-history.mjs?v=20261104-oi-stale-fast2';
 
 import {OiBoldCandles} from './oi-bold-candles.mjs?v=20261129-oi-border2';
 import {oiCandleBars,OI_GROUP_LABELS} from './oi-candle-bars.mjs?v=20261104-oi-p62-1';
-import {cBodyOiSignals} from './c-body-oi-signals.mjs?v=20261218-oi-cbody-signal3';
 
 import {closedColorSourceKey,readH1ColorCache,saveH1ColorCache,archiveColorRevision} from './h1-color-cache.mjs?v=20261108-matrix-trend-no-oi1';
 import {h1StripCell} from './h1-h4-strip.mjs?v=20261101-h1h4-align1';
@@ -92,8 +91,7 @@ const oiFastLoader=new OiFastLoader({history:oiHistory,get:getJSON,onData:applyO
 const oiBoldCandles=new OiBoldCandles();
 const stopLossBands=new StopLossBands();
 const lockedStops=new Map();
-let oiBarState={points:new Map()},cBodyOiSignalState={markers:[],events:[],position:null,ready:false};
-let cBodyOiPriceLines=[];
+let oiBarState={points:new Map()};
 let oiWidths=new Map(),oiStamp='',oiAppliedSamples=[],oiWidthClock=-1;
 const flowColors={
   COMPOSITE:{up:'rgba(39,211,164,.82)',down:'rgba(255,91,116,.82)'}
@@ -106,36 +104,6 @@ const writeSeries=createSeriesWriter();
 const optionCache=new WeakMap(),markerCache=new WeakMap();
 function setOptions(target,options){const key=JSON.stringify(options);if(optionCache.get(target)===key)return;target.applyOptions(options);optionCache.set(target,key);}
 function setMarkers(target,data){const key=JSON.stringify(data);if(markerCache.get(target)===key)return;target.setMarkers(data);markerCache.set(target,key);}
-function layoutCBodyOiMarkers(markers,occupied=[]){
-  const host=$('chart'),timeScale=chart?.timeScale?.();if(!host||!timeScale)return markers;
-  const axisWidth=chart.priceScale('right',0)?.width?.()??56,right=host.clientWidth-axisWidth;
-  const lanes={aboveBar:[],belowBar:[]};
-  const intervalFor=marker=>{
-    const x=timeScale.timeToCoordinate(Number(marker.time));if(!Number.isFinite(x)||x<0||x>right)return null;
-    const text=String(marker.text??''),width=Math.min(150,Math.max(32,text.length*6.2+16));
-    return {left:x-width/2-4,right:x+width/2+4};
-  };
-  const overlap=(a,b)=>Math.max(0,Math.min(a.right,b.right)-Math.max(a.left,b.left));
-  for(const marker of occupied){
-    const lane=marker.position==='belowBar'?'belowBar':'aboveBar',range=intervalFor(marker);
-    if(range)lanes[lane].push(range);
-  }
-  let visible=0,moved=0;
-  const ordered=markers.map((marker,index)=>({marker,index,range:intervalFor(marker)})).sort((a,b)=>(Number(a.marker.time)||0)-(Number(b.marker.time)||0));
-  const result=markers.slice();
-  for(const item of ordered){
-    const {marker,range}=item;if(!range)continue;
-    visible++;
-    const preferred=marker.position==='belowBar'?'belowBar':'aboveBar',alternate=preferred==='aboveBar'?'belowBar':'aboveBar';
-    const score=lane=>lanes[lane].reduce((sum,other)=>sum+overlap(range,other),0);
-    const position=score(alternate)<score(preferred)?alternate:preferred;
-    if(position!==preferred)moved++;
-    lanes[position].push(range);
-    result[item.index]={...marker,position};
-  }
-  host.dataset.cBodyOiVisibleLabels=String(visible);host.dataset.cBodyOiMovedLabels=String(moved);host.dataset.cBodyOiLabelLayout='collision-aware-above-below';
-  return result;
-}
 let studiesWorker=null,studyKey='',studyResultKey='',statsWorker=null,statsRequest=0,statsData=null,statsContext='';
 const CALENDAR_REFRESH_MS=5*60*1000;
 const FIT_WINDOW_MS=36*60*60*1000,FIT_HALF_WINDOW_MS=12*60*60*1000,DOUBLE_TAP_MS=360,DOUBLE_TAP_DISTANCE=28,TAP_MOVE_TOLERANCE=14;
@@ -144,41 +112,13 @@ let nfSmoothRows=[],nfSmoothMap=new Map();
 const spyBodyVolumeEnabled=()=>$('spy-volume-body-toggle')?.checked&&$('symbol').value==='SPYUSDT'&&$('interval').value==='15m';
 const nfSmoothEnabled=()=>$('nf-smooth-toggle')?.checked&&$('symbol').value==='SPYUSDT'&&$('interval').value==='15m';
 
-const SETUP_CONTROL_IDS=['spy-body-divergence-toggle','price-wedge-toggle','oi-bottom-toggle','dao-v2-toggle','nf-smooth-toggle','nf-smooth-window','symbol','interval','days','signal','composite','alignment','price-bands','wlr-soft-colors','wlr-band-colors','wlr-band-spy-v-colors','wlr-band-inverse-correlation-colors','wlr-band-inverse-correlation-threshold','pivot-zones','phase-width','candle-h1-box-color','oi-candle-bars-toggle','oi-candle-pin-toggle','oi-delta-percentile','oi-bold-candles-toggle','c-body-oi-signals-toggle','spy-volume-body-toggle','markers','double-tap-full','calendar-impact','calendar-currency','composite-nf-mirror'];
+const SETUP_CONTROL_IDS=['spy-body-divergence-toggle','price-wedge-toggle','oi-bottom-toggle','dao-v2-toggle','nf-smooth-toggle','nf-smooth-window','symbol','interval','days','signal','composite','alignment','price-bands','wlr-soft-colors','wlr-band-colors','wlr-band-spy-v-colors','wlr-band-inverse-correlation-colors','wlr-band-inverse-correlation-threshold','pivot-zones','phase-width','candle-h1-box-color','oi-candle-bars-toggle','oi-candle-pin-toggle','oi-delta-percentile','oi-bold-candles-toggle','spy-volume-body-toggle','markers','double-tap-full','calendar-impact','calendar-currency','composite-nf-mirror'];
 let statsMap=new Map(),pivotZoneState={ready:false,reason:'history',support:null,resistance:null},pivotZoneKey='',inspectedTime=null;
 let calendarState={events:[],updatedAt:null,loading:false};
 let pendingSavedTimeRange=null,pendingSavedLogicalRange=null,pendingSavedPriceRanges=null,saveSetupTimer=null;
 const sourceName=key=>({SPYUSDT:'SPY',QQQUSDT:'QQQ',COMPOSITE:'Composite'}[key]);
 const signed=x=>Number.isFinite(x)?`${x>0?'+':''}${fmt(x)}`:'—';
 const signLabel=x=>x>0?'+':x<0?'−':'0';
-function mountCBodyOiSignalControl(){
-  const actions=document.querySelector('.chart-actions');if(!actions||$('c-body-oi-signals-toggle'))return;
-  const button=document.createElement('button');button.id='c-body-oi-signals-toggle';button.type='button';button.setAttribute('aria-pressed','false');button.textContent='C×OI: TẮT';button.title='Tín hiệu mô phỏng SPY: tích lũy thân nến theo SPY V + OI tăng + phá cấu trúc. Chỉ nến đóng, không gửi lệnh.';
-  try{button.setAttribute('aria-pressed',String(localStorage.getItem('netflow:c-body-oi-signals:v1')==='on'));}catch{}
-  const readout=document.createElement('div');readout.id='c-body-oi-signal-readout';readout.hidden=true;readout.style.cssText='font-size:10px;color:#c7d4e4;padding:3px 6px;max-width:360px;white-space:normal';
-  actions.append(button,readout);
-  button.onclick=()=>{const on=button.getAttribute('aria-pressed')!=='true';button.setAttribute('aria-pressed',String(on));try{localStorage.setItem('netflow:c-body-oi-signals:v1',on?'on':'off');}catch{}render(false);};
-}
-function updateCBodyOiSignalOverlay(){
-  const on=$('c-body-oi-signals-toggle')?.getAttribute('aria-pressed')==='true',node=$('c-body-oi-signal-readout');
-  if($('c-body-oi-signals-toggle'))$('c-body-oi-signals-toggle').textContent=on?'C×OI: BẬT':'C×OI: TẮT';
-  if(node){node.hidden=!on;if(!on){node.textContent='';}}
-  cBodyOiPriceLines.forEach(line=>{try{price.removePriceLine(line);}catch{}});cBodyOiPriceLines=[];
-  if(!on||!node)return;
-  if($('symbol').value!=='SPYUSDT'||$('interval').value!=='15m'){
-    node.hidden=false;node.textContent='C×OI mô phỏng · Chỉ hỗ trợ SPY M15';return;
-  }
-  const p=cBodyOiSignalState.position,last=cBodyOiSignalState.events.at(-1),format=x=>Number.isFinite(x)?x.toFixed(2):'—';
-  const oi=cBodyOiSignalState.oiPct,cs=cBodyOiSignalState.cSum;
-  node.hidden=false;
-  node.textContent=(p?`MÔ PHỎNG ${p.side} · vào ${format(p.entry)} · SL ${format(p.stop)} · vùng ${format(p.zoneLow)}–${format(p.zoneHigh)}`:last?`${last.type.replace('_',' ')} · ${last.reason??'đã khớp'} · ${format(last.price)}`:'ĐANG CHỜ ĐIỀU KIỆN')+` · C ${format(cs)} ATR · ΔOI ${Number.isFinite(oi)?(100*oi).toFixed(3)+'%':'chờ nền'}`;
-  node.style.color=p?(p.side==='LONG'?'#1ae0a3':'#ff4d70'):'#c7d4e4';
-  if(p){
-    cBodyOiPriceLines.push(price.createPriceLine({price:p.stop,color:'#ffb454',lineWidth:2,lineStyle:L.LineStyle.Dashed,axisLabelVisible:true,title:`SL mô phỏng ${p.side}`}));
-    cBodyOiPriceLines.push(price.createPriceLine({price:p.zoneLow,color:p.side==='LONG'?'rgba(26,224,163,.7)':'rgba(255,77,112,.7)',lineWidth:1,lineStyle:L.LineStyle.Dotted,axisLabelVisible:false,title:'Biên vùng'}));
-    cBodyOiPriceLines.push(price.createPriceLine({price:p.zoneHigh,color:p.side==='LONG'?'rgba(26,224,163,.7)':'rgba(255,77,112,.7)',lineWidth:1,lineStyle:L.LineStyle.Dotted,axisLabelVisible:false,title:'Biên vùng'}));
-  }
-}
 function syncCompositePaneModeButton(){
   const bodyMode=compositePaneMode==='body',button=$('composite-nf-mode');
   if(button){button.textContent=bodyMode?'Pane C: Thân nến':'Pane C: Taker NF';button.setAttribute('aria-pressed',String(bodyMode));button.title=bodyMode?'Đang hiển thị tổng độ dài thân nến giá có dấu, cập nhật theo nến live. Nhấn để chuyển về Taker NF.':'Đang hiển thị Taker NF tích lũy. Nhấn để chuyển sang tổng độ dài thân nến giá live.';}
@@ -874,7 +814,6 @@ function render(fit=false){
   oiBottomLayer?.update({bars:p,oiByTime:oiWidths,spyVByTime:bodyVolumeByTime,step,now:cache?Date.now()+serverOffsetMs:0,symbol:$('symbol').value,interval:$('interval').value,oiInterval:oiStamp,liveSample:currentOiLoader.error?null:currentOiLoader.sample});
   const oiBarsEnabled=$('oi-candle-bars-toggle')?.checked&&$('symbol').value==='SPYUSDT';
   oiBarState=oiCandleBars(p,spyVolumeDeltaRows,rows.SPYUSDT??[],oiWidths,step,cache?.serverTime??0,{filterPin:$('oi-candle-pin-toggle')?.checked??true,history:true,minOiMultiplier:1,oiPercentile:Number($('oi-delta-percentile')?.value??.62)});
-  cBodyOiSignalState=cBodyOiSignals({bars:p,spyVRows:spyVolumeDeltaRows,oiByTime:oiWidths,step,now:cache?.serverTime??0});updateCBodyOiSignalOverlay();
   writeSeries('oiCandleBars',series.oiCandleBars,oiBarState.data,seriesContext+'|'+$('oi-candle-pin-toggle')?.checked);
   setOptions(series.oiCandleBars,{visible:oiBarsEnabled});
   const boldEnabled=$('oi-bold-candles-toggle')?.checked&&$('symbol').value==='SPYUSDT';
@@ -907,7 +846,7 @@ function render(fit=false){
   });
   $('chart').dataset.rthMarkerCount=String(dayMarkers.filter(marker=>marker.text==='RTH').length);
   $('chart').dataset.rthMarkerClosedOnly='true';
-  const cBodySignalsOn=$('c-body-oi-signals-toggle')?.getAttribute('aria-pressed')==='true',cBodyMarkers=cBodySignalsOn?layoutCBodyOiMarkers(cBodyOiSignalState.markers,dayMarkers):[];setMarkers(marks,[...dayMarkers,...cBodyMarkers]);
+  setMarkers(marks,dayMarkers);
   toggle();
   if(fit){if(!applySavedTimeRange(p))fitChart();}
   if(fit)requestAnimationFrame(restoreSavedPriceRanges);
@@ -1225,7 +1164,6 @@ if(init()){
   chartCard.classList.add('fullscreen-fallback');syncFullChart();
   restoreSavedPaneLayout();
   $('export').onclick=exportCSV;
-  mountCBodyOiSignalControl();
   syncCompositePaneModeButton();
   $('composite-nf-mode').onclick=()=>{
     compositePaneMode=compositePaneMode==='taker'?'body':'taker';
