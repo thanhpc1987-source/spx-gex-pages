@@ -25,7 +25,7 @@ import {StopLossBands} from './stop-loss-band.mjs?v=20261114-slh1';
 
 import {buildH1ScoreLine,h1ScoreLineReading} from './h1-score-line.mjs?v=20261107-h1-score-line1';
 import {h1OiLabel,OiPercentColor} from './h1-oi-label.mjs?v=20261107-h1-label-arrows1';
-import {mountChartSettings} from './chart-settings.mjs?v=20261107-outside-fast1';
+import {mountChartSettings} from './chart-settings.mjs?v=20261220-chart-controls1';
 import {mountH1ScoreHistogram} from './h1-box-score-ui.mjs?v=20261129-h1-display72';
 
 import {CurrentOiLoader,RunningOiState} from './oi-current.mjs?v=20261106-oi-live1';
@@ -419,7 +419,8 @@ function applyResponsiveChartOptions(){
 function init(){
   if(!L){status('Không tải được thư viện chart cục bộ. Kiểm tra network hoặc tải lại trang.',true);return false;}
   const controls=document.querySelector('.toggles'),card=document.querySelector('.chart-card');
-  mountChartSettings(controls,card);
+  const settings=mountChartSettings(controls,card);
+  const settingsTools=settings.querySelector('.chart-settings-tools');
   let bandStorage=null;try{bandStorage=globalThis.localStorage;}catch{}
   wlrBandShapeControl=mountWlrBandShape({document,storage:bandStorage,onChange:()=>updateAbaBandColors()});
   SETUP_CONTROL_IDS.push('wlr-band-shape','wlr-angle-reference','wlr-renko-brick-mode','wlr-renko-brick-atr');
@@ -427,10 +428,10 @@ function init(){
   applyResponsiveChartOptions();
   price=chart.addSeries(L.CandlestickSeries,{title:'',priceFormat:{type:'price',precision:1,minMove:.1},priceLineVisible:true,priceLineColor:'#36ddbd',priceLineWidth:1,priceLineStyle:L.LineStyle.Dashed,lastValueVisible:true,borderVisible:false},0);
   wlrAngleLayer=mountWlrAngleBands({chart,price});
-  priceWedgeLayer=mountPriceWedges({chart,price,actions:document.querySelector('.chart-actions'),host:$('chart')});
+  priceWedgeLayer=mountPriceWedges({chart,price,actions:settingsTools,host:$('chart')});
   $('chart').dataset.priceChartStyle='CANDLES';
   stopBreakLayer=mountStopBreaks({chart,price,host:$('chart')});
-  oiBottomLayer=mountOiBottomBars({chart,actions:document.querySelector('.chart-actions'),host:$('chart'),L,writeSeries});
+  oiBottomLayer=mountOiBottomBars({chart,actions:settingsTools,host:$('chart'),L,writeSeries});
   oiBottomLayer.button.addEventListener('click',scheduleH1Status);
   price.attachPrimitive(oiBoldCandles);
   price.attachPrimitive(stopLossBands);
@@ -438,7 +439,7 @@ function init(){
   daoV2Trades=reversalTradePrimitive(chart,price);
   daoV2Stats=mountReversalStats({host:card,actions:document.querySelector('.chart-actions'),requestContext:()=>render(false),onReport:(report,visible)=>daoV2Trades.setData(report,visible)});
 
-  mountOrderBook({chart,price,host:$('chart'),actions:document.querySelector('.chart-actions'),symbolControl:$('symbol')});
+  mountOrderBook({chart,price,host:$('chart'),actions:settingsTools,symbolControl:$('symbol')});
   const paneLegends=[1,2].map(index=>{
     const legend=document.createElement('div');legend.id='pane-legend-'+index;legend.className='pane-legend';
     $('chart').append(legend);return legend;
@@ -1127,7 +1128,7 @@ function bindChartGestures(){
 if(init()){
   setupChartActions();
   const actions=document.querySelector('.chart-actions');
-  actions.prepend($('fullscreen'),$('live-indicator'),$('spyusdt-session-change'),$('chart-frame-switch'));
+  actions.prepend($('fullscreen'),$('chart-history'),$('live-indicator'),$('spyusdt-session-change'),$('chart-frame-switch'));
 
   const chartCard=document.querySelector('.chart-card');
   const chartNotes=document.createElement('details');chartNotes.id='chart-notes';const notesSummary=document.createElement('summary');notesSummary.textContent='Giải thích và trạng thái chỉ báo';chartNotes.append(notesSummary);chartCard.after(chartNotes);
