@@ -6,6 +6,7 @@ const LABEL_OFFSETS = [0, -LABEL_GAP, LABEL_GAP, -2 * LABEL_GAP, 2 * LABEL_GAP];
 export class RthGexLabels {
   constructor() {
     this.labels = [];
+    this.zones = [];
     const renderer = {draw: target => target.useMediaCoordinateSpace(scope => this.draw(scope))};
     this.views = [{zOrder: () => 'top', renderer: () => renderer}];
   }
@@ -30,9 +31,15 @@ export class RthGexLabels {
     this.requestUpdate?.();
   }
 
+  setZones(zones) {
+    if (!zones.length && !this.zones.length) return;
+    this.zones = zones;
+    this.requestUpdate?.();
+  }
+
   draw({context: ctx, mediaSize: {width, height}}) {
     const series = this.series;
-    if (!series || !this.labels.length || width < 24 || height < LABEL_HEIGHT) return;
+    if (!series || (!this.labels.length && !this.zones.length) || width < 24 || height < LABEL_HEIGHT) return;
 
     const lastValue = series.options().lastValueVisible ? series.lastValueData?.(true) : null;
     const lastY = Number.isFinite(lastValue?.price) ? series.priceToCoordinate(lastValue.price) : null;
@@ -45,8 +52,22 @@ export class RthGexLabels {
     ctx.font = '600 9px system-ui, sans-serif';
     ctx.textBaseline = 'middle';
     ctx.textAlign = 'left';
-    for (let index = this.labels.length - 1; index >= 0; index--) {
-      const label = this.labels[index];
+    const zoneLabels = this.zones.map(zone => {
+      const joint = zone.source === 'SPX+SPY';
+      const status = zone.status === 'watch' ? '?' : zone.status !== 'broken' ? '' : zone.breakDirection > 0 ? '↑' : '↓';
+      const color = zone.status === 'watch' ? '#ffd166' : zone.status === 'broken'
+        ? (zone.breakDirection > 0 ? '#36e6ad' : '#ff5263') : zone.kind === 'support' ? '#38d9c0' : '#ff917c';
+      const text = (zone.kind === 'support' ? 'HT' : 'KC') + (joint ? '²' : '') + status;
+      const a = series.priceToCoordinate(zone.high), b = series.priceToCoordinate(zone.low);
+      if (Number.isFinite(a) && Number.isFinite(b) && Math.max(a,b) >= 0 && Math.min(a,b) <= height) {
+        const top = Math.max(0, Math.min(height - 4, Math.min(a,b)));
+        const bottom = Math.min(height, Math.max(top + 4, Math.max(a,b)));
+        ctx.fillStyle = color;
+        ctx.fillRect(0, top, joint ? 4 : 2, bottom - top);
+      }
+      return {price:zone.center,text,color};
+    });
+    for (const label of [...zoneLabels,...this.labels.toReversed()]) {
       const anchorY = series.priceToCoordinate(label.price);
       if (!Number.isFinite(anchorY) || anchorY < 0 || anchorY > height) continue;
       const text = label.text + ' ' + formatter.format(label.price);
