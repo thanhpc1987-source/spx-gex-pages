@@ -222,22 +222,22 @@ export function regression(a){
 // Recent observations receive weights 1..window; bands use weighted residual sigma.
 export function weightedPriceBands(bars,step,{window=50,mult=2}={}){
   if(!Array.isArray(bars)||!Object.values(STEPS).includes(step)||!Number.isInteger(window)||window<3||!Number.isFinite(mult)||mult<=0)throw Error('Tham số WLR giá không hợp lệ');
-  let history=[],prev=null;
-  return bars.map(b=>{
-    if(prev!==null&&b.t-prev!==step)history=[];prev=b.t;
-    let mid=null,upper=null,lower=null,sigma=null,slope=null;
-    if(history.length>=window){
-      const sample=history.slice(-window),y=sample.map(x=>x.c),weights=sample.map((x,i)=>i+1),sw=window*(window+1)/2;
-      let sx=0,sy=0,sxx=0,sxy=0;
-      for(let i=0;i<window;i++){const w=weights[i];sx+=w*i;sy+=w*y[i];sxx+=w*i*i;sxy+=w*i*y[i];}
-      const den=sw*sxx-sx*sx;
-      slope=(sw*sxy-sx*sy)/den;
-      const intercept=(sy-slope*sx)/sw;
-      let sse=0;for(let i=0;i<window;i++){const e=y[i]-intercept-slope*i;sse+=weights[i]*e*e;}
-      sigma=Math.sqrt(sse/sw);mid=intercept+slope*window;upper=mid+mult*sigma;lower=mid-mult*sigma;
-    }
-    history.push({t:b.t,c:b.c});if(history.length>window)history.shift();
-    return {t:b.t,mid,upper,lower,sigma,slope};
+  const sw=window*(window+1)/2;
+  let sx=0,sxx=0;
+  for(let i=0;i<window;i++){const w=i+1;sx+=w*i;sxx+=w*i*i;}
+  const den=sw*sxx-sx*sx;
+  let runStart=0;
+  return bars.map((bar,index)=>{
+    if(index>0&&bar.t-bars[index-1].t!==step)runStart=index;
+    if(index-runStart<window)return {t:bar.t,mid:null,upper:null,lower:null,sigma:null,slope:null};
+    const start=index-window;
+    let sy=0,sxy=0;
+    for(let i=0;i<window;i++){const w=i+1,c=bars[start+i].c;sy+=w*c;sxy+=w*i*c;}
+    const slope=(sw*sxy-sx*sy)/den,intercept=(sy-slope*sx)/sw;
+    let sse=0;
+    for(let i=0;i<window;i++){const error=bars[start+i].c-intercept-slope*i;sse+=(i+1)*error*error;}
+    const sigma=Math.sqrt(sse/sw),mid=intercept+slope*window;
+    return {t:bar.t,mid,upper:mid+mult*sigma,lower:mid-mult*sigma,sigma,slope};
   });
 }
 // Causal WLR-8 trend quality for price-line thickness. The current candle is
@@ -319,20 +319,23 @@ export function analyze(bars,step,{minSamples=26,window=500,regWindow=50,strengt
   if(strength.length!==bars.length)throw Error('Chuỗi Strength không khớp dữ liệu');
   let reg=[];
   const pools=Object.fromEntries(['NIGHT','PRE','RTH','POST'].map(s=>[s,[]]));
+  let rthMoments=null;
   return bars.map((b,i)=>{
     const raw=Number.isFinite(strength[i])?strength[i]:null,src=pools[b.session],dst=pools.RTH;
     let adjusted=raw,reason=raw===null?'Đang khởi động Strength':`Chưa đủ ${minSamples} mẫu phiên: tạm giữ Strength gốc`;
     if(raw!==null&&b.session==='WEEKEND')reason='Cuối tuần: giữ Strength gốc';
     else if(raw!==null&&src.length>=minSamples&&dst.length>=minSamples){
-      const s=moments(src),d=moments(dst);
-      if(b.session==='RTH'){adjusted=raw;reason='RTH: giữ Strength gốc';}
-      else if(s.sd>1e-9&&d.sd>1e-9){adjusted=(raw-s.mean)/s.sd*d.sd+d.mean;reason='Ánh xạ phân phối quá khứ về RTH';}
-      else reason='Phân phối phẳng: giữ Strength gốc';
+      if(b.session==='RTH')reason='RTH: giữ Strength gốc';
+      else{
+        const s=moments(src),d=rthMoments??=moments(dst);
+        if(s.sd>1e-9&&d.sd>1e-9){adjusted=(raw-s.mean)/s.sd*d.sd+d.mean;reason='Ánh xạ phân phối quá khứ về RTH';}
+        else reason='Phân phối phẳng: giữ Strength gốc';
+      }
     }
     const band=reg.length===regWindow&&adjusted!==null?regression(reg):{mid:null,upper:null,lower:null,sigma:null};
     const confidence=adjusted===null?0:Math.min(1,Math.min(src?.length??0,dst.length)/100);
     const result={...b,raw,adjusted,...band,confidence,reason,sourceSamples:src?.length??0,rthSamples:dst.length};
-    if(raw!==null&&src){src.push(raw);if(src.length>window)src.shift();}
+    if(raw!==null&&src){if(src===dst)rthMoments=null;src.push(raw);if(src.length>window)src.shift();}
     if(adjusted===null)reg=[];else{reg.push(adjusted);if(reg.length>regWindow)reg.shift();}
     return result;
   });

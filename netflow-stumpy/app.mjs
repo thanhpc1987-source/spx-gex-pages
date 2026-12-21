@@ -2,6 +2,7 @@ import {shapeWlrBands,priorBandAtr,wlrBandPlotData} from './wlr-band-shape.mjs?v
 import {mountWlrBandShape} from './wlr-band-shape-ui.mjs?v=20261220-renko-anchor1';
 import {WLR_ANGLE_MODE,renkoHistoryStart,angleBandSegments,mountWlrAngleBands} from './wlr-band-angle.mjs?v=20261220-renko-anchor1';
 let wlrBandShapeControl,wlrAngleLayer,chartSource,renkoInputs;
+let candleRenderInputs;
 import {mountSpyBodyDivergence} from './spy-body-divergence-ui.mjs?v=20261129-body-div-independent1';
 let spyBodyDivergenceLayer;
 import {mountPriceWedges} from './price-wedge-ui.mjs?v=20261129-wedge1';
@@ -59,9 +60,9 @@ import {wlrSoftColors} from './wlr-soft-color.mjs?v=20261029-price-delta1';
 import {wlrH1Styles} from './wlr-h1-style.mjs?v=20261108-wlr-score-color3';
 import {wlrDisplayColors,WLR_COLOR_DEFAULTS} from './wlr-display-color.mjs?v=20261029-price-delta1';
 import {createSeriesWriter} from './chart-data-cache.mjs?v=20261029-price-delta1';
-import {COMPOSITE_STRENGTH_VERSION,STEPS,composite,strengthPhaseLineStyle,directionalVolumeDelta,volumeDeltaStrengthValue,symmetricPriceRange,calculateVolumeStrength,analyze,weightedPriceBands,dayBoundaryTimes} from './engine.mjs?v=20261118-wlr-band-slope';
+import {COMPOSITE_STRENGTH_VERSION,STEPS,composite,strengthPhaseLineStyle,directionalVolumeDelta,volumeDeltaStrengthValue,symmetricPriceRange,calculateVolumeStrength,analyze,weightedPriceBands,dayBoundaryTimes} from './engine.mjs?v=20261220-chart-perf1';
 import {spyUsdtSessionChange} from './spy-session-change.mjs?v=20261110-spy-post-close1';
-import {load,getJSON} from './data.mjs?v=20261220-renko-anchor1';
+import {load,getJSON} from './data.mjs?v=20261220-chart-perf1';
 import {oiWidthByBar} from './oi-width.mjs?v=20261029-oi-width1';
 import {loadForexCalendar,selectCalendarEvents,calendarEventState,actualVsForecast,CALENDAR_TIME_ZONE} from './forex-calendar.mjs?v=20261126-calendar-path1';
 const $=id=>document.getElementById(id),fmt=x=>Number.isFinite(x)?x.toLocaleString('en-US',{maximumFractionDigits:2}):'—',fmtK=x=>Number.isFinite(x)?`${(x/1000).toLocaleString('en-US',{maximumFractionDigits:2})}K`:'—';
@@ -390,8 +391,8 @@ function requestStudies(){
 function requestStats(){
   if(!cache)return;
   const context=[$('symbol').value,$('signal').value,$('interval').value].join('|');
-  if(statsData===cache&&statsContext===context)return;
-  statsData=cache;statsContext=context;
+  if(statsData===rows&&statsContext===context)return;
+  statsData=rows;statsContext=context;
   if(!statsWorker){
     statsWorker=new Worker(new URL('./stats-worker.mjs?v=20261029-price-delta1',import.meta.url),{type:'module'});
     statsWorker.onmessage=({data})=>{if(data.id!==statsRequest||data.error)return;statsMap=data.stats;showTooltip(inspectedTime??rows[$('symbol').value]?.at(-1)?.t);};
@@ -598,12 +599,19 @@ function rollingInverseReturnCorrelation(spyBars,qqqBars,step,window=WLR_INVERSE
 function renkoGroups(symbol,step,now,settings,stableSpy,visibleFrom){
   const source=chartSource?.[symbol];
   if(!source?.length||!Number.isFinite(visibleFrom))return [];
-  if(renkoInputs?.source!==source||renkoInputs.step!==step){
-    const start=renkoHistoryStart(now,cache.days,step);
-    const candles=source.filter(row=>row.t>=start);
-    renkoInputs={source,step,candles,bands:weightedPriceBands(candles,step),atrByTime:priorBandAtr(candles,step)};
-  }
-  return angleBandSegments(renkoInputs.bands,{step,now,candles:renkoInputs.candles,atrByTime:renkoInputs.atrByTime,...settings,stableSpy,visibleFrom});
+  // Renko uses prior WLR closes and fits only closed candles.
+  const key=[symbol,step,Math.floor(now/step),cache.days,visibleFrom,settings?.brickMode,settings?.brickAtr].join('|');
+  const previous=renkoInputs;
+  if(previous?.key===key&&previous.source.length===source.length&&source.every((bar,index)=>{
+    const old=previous.source[index];
+    return old.t===bar.t&&(bar.t+step>now||old===bar||
+      (old.o===bar.o&&old.h===bar.h&&old.l===bar.l&&old.c===bar.c));
+  }))return previous.groups;
+  const candles=source.filter(row=>row.t>=renkoHistoryStart(now,cache.days,step));
+  const bands=weightedPriceBands(candles,step),atrByTime=priorBandAtr(candles,step);
+  const groups=angleBandSegments(bands,{step,now,candles,atrByTime,...settings,stableSpy,visibleFrom});
+  renkoInputs={source,key,groups};
+  return groups;
 }
 function updateAbaBandColors(){
   if(!series.priceUpper||!series.priceLower)return;
@@ -806,22 +814,27 @@ function render(fit=false){
   const wlrVolumeStrengthMap=usesH1WlrStyle()?new Map():volumeStrengthMap;
   $('chart').dataset.wlrVolumeSource='spy-v-original';
   setOptions(price,{priceFormat:$('symbol').value==='SPYUSDT'?{type:'price',precision:1,minMove:.1}:{type:'price',precision:2,minMove:.01}});
-  const priceBands=weightedPriceBands(p,STEPS[$('interval').value]),h1Wlr=usesH1WlrStyle();
+  const symbol=$('symbol').value,interval=$('interval').value,step=STEPS[interval],h1Wlr=h1StyleEnabled;
+  if(candleRenderInputs?.rows!==rows||candleRenderInputs.symbol!==symbol||candleRenderInputs.step!==step){
+    const priceBands=weightedPriceBands(p,step);
+    const bodyBars=(cache?.SPYUSDT??[]).map(bar=>({...bar,v:Math.abs(bar.c-bar.o)}));
+    // Fixed SPY-body EWMA half-life used by candle colors, OI, and TK V2.
+    const bodyVolumeRows=bodyBars.length?analyze(bodyBars,step,{strength:calculateVolumeStrength(bodyBars,step,{halfLife:2})}):[];
+    candleRenderInputs={rows,symbol,step,priceBands,priceBandMap:new Map(priceBands.map(x=>[x.t,x])),
+      correlation:rollingInverseReturnCorrelation(rows.SPYUSDT??[],rows.QQQUSDT??[],step),bodyVolumeRows,
+      bodyVolumeByTime:new Map(bodyVolumeRows.map(row=>[row.t,row])),
+      bodyColors:new Map(bodyVolumeRows.map(row=>[row.t,spyVSignColor(row.adjusted)]))};
+  }
+  const {priceBands,bodyVolumeRows,bodyVolumeByTime}=candleRenderInputs;
   const trendThickness=h1Wlr?new Map():new Map(wlrSlopeThickness(p,maps.COMPOSITE??new Map(),wlrVolumeStrengthMap,{step:STEPS[$('interval').value],closedBefore}).map(x=>[x.t,x]));
-  priceBandMap=new Map(priceBands.map(x=>[x.t,x]));
-  wlrInverseCorrelationMap=rollingInverseReturnCorrelation(rows.SPYUSDT??[],rows.QQQUSDT??[],STEPS[$('interval').value]);
+  priceBandMap=candleRenderInputs.priceBandMap;
+  wlrInverseCorrelationMap=candleRenderInputs.correlation;
+  spyBodyColorMap=candleRenderInputs.bodyColors;
   const h1ScoreRecords=h1Wlr?(h1ScoreLayer?.getLineScores()??[]):[];
   $('chart').dataset.candleH1BoxColor=h1BoxColor?'active':'off';$('chart').dataset.candleH1BoxPreviewBars=String([...h1CandleMap.values()].filter(x=>x.preview).length);$('chart').dataset.candleH1BoxStates=String(h1CandleMap.size);
-  const bodyVolumeBars=(cache?.SPYUSDT??[]).map(bar=>({...bar,v:Math.abs(bar.c-bar.o)}));
-  const bodyVolumeStep=STEPS[$('interval').value];
-  // Fixed half-life 2 bars for the line, candle signs, OI phases and TK V2.
-  // H1 display/score updates cannot change this source or its EWMA speed.
-  const bodyVolumeRows=bodyVolumeBars.length
-    ?analyze(bodyVolumeBars,bodyVolumeStep,{strength:calculateVolumeStrength(bodyVolumeBars,bodyVolumeStep,{halfLife:2})}):[];
-  const bodyVolumeByTime=new Map(bodyVolumeRows.map(row=>[row.t,row]));spyBodyColorMap=new Map(bodyVolumeRows.map(row=>[row.t,spyVSignColor(row.adjusted)]));
   const gexSignalNow=Date.now()+serverOffsetMs;
-  const gexClosedBody=$('symbol').value==='SPYUSDT'&&$('interval').value==='15m'?bodyVolumeRows.filter(r=>r.t+bodyVolumeStep<=gexSignalNow).at(-1):null;
-  gexFlowState=gexClosedBody?{spyV:gexClosedBody.adjusted,takerNf:(rows.SPYUSDT??[]).find(r=>r.t===gexClosedBody.t)?.net,signalAt:gexClosedBody.t+bodyVolumeStep}:{};
+  const gexClosedBody=$('symbol').value==='SPYUSDT'&&$('interval').value==='15m'?bodyVolumeRows.findLast(r=>r.t+step<=gexSignalNow):null;
+  gexFlowState=gexClosedBody?{spyV:gexClosedBody.adjusted,takerNf:maps.SPYUSDT?.get(gexClosedBody.t)?.net,signalAt:gexClosedBody.t+step}:{};
   const daoV2On=Boolean($('dao-v2-toggle')?.checked)&&$('symbol').value==='SPYUSDT'&&$('interval').value==='15m';
   const daoV2Source=$('symbol').value==='SPYUSDT'&&$('interval').value==='15m';
   const daoV2State=daoV2Source&&(daoV2On||daoV2Stats?.needsContext())?daoV2Cache.get(cache?.SPYUSDT??[],new Map(),{now:cache?.serverTime??Date.now(),adaptive:false}):{points:[],last:null};
@@ -839,9 +852,9 @@ function render(fit=false){
   priceWedgeLayer?.update({bars:p,step:STEPS[$('interval').value],now:cache?.serverTime??Date.now(),symbol:$('symbol').value,interval:$('interval').value});
   wlrH1StyleMap=new Map((h1Wlr?wlrH1Styles(priceBands,h1ScoreRecords,{now:cache?.serverTime??Date.now(),alignment:'box',boxStates:h1CandleMap,scoreColor:true}):[]).map(x=>[x.t,x]));
   wlrThicknessMap=trendThickness;const currentThickness=trendThickness.get(p.at(-1)?.t);$('chart').dataset.wlrThicknessModel='slope-r2-flow-noise';$('chart').dataset.wlrThicknessMax=String(WLR_SLOPE_DEFAULTS.maxWidth);$('chart').dataset.wlrThicknessTrendWeight=String(WLR_SLOPE_DEFAULTS.trendWeight);$('chart').dataset.wlrThicknessWindow=String(WLR_SLOPE_DEFAULTS.window);$('chart').dataset.wlrThicknessPairs=String(currentThickness?.pairs??0);
-  writeSeries('priceMid',series.priceMid,priceLineData(priceBands,maps.COMPOSITE??new Map(),wlrVolumeStrengthMap,trendThickness),seriesContext);updateAbaBandColors();
-  const takerSource=$('signal').value,takerRows=rows[takerSource]??[],paneBodyMode=compositePaneMode==='body',step=STEPS[$('interval').value],now=cache?.serverTime??0;
-  takerNfClusterRows=clusterTakerNf(takerRows,new Map(takerRows.map(row=>[row.t,row])),bodyVolumeByTime,step,now);
+  writeSeries('priceMid',series.priceMid,priceLineData(priceBands,maps.COMPOSITE??new Map(),wlrVolumeStrengthMap,trendThickness),seriesContext);
+  const takerSource=$('signal').value,takerRows=rows[takerSource]??[],paneBodyMode=compositePaneMode==='body',now=cache?.serverTime??0;
+  takerNfClusterRows=clusterTakerNf(takerRows,maps[takerSource]??new Map(),bodyVolumeByTime,step,now);
   compositePaneRows=paneBodyMode?clusterCandleBody(p,bodyVolumeByTime,step,now):takerNfClusterRows;
   const mirrorCompositeNf=$('composite-nf-mirror')?.checked??false;
   const displayCompositePaneRows=mirrorCompositeNf?compositePaneRows.map(point=>Number.isFinite(point.value)?{...point,value:-point.value,color:point.value>0?'#ff4163':point.value<0?'#08e8a9':'#68778a'}:point):compositePaneRows;
@@ -879,7 +892,7 @@ function render(fit=false){
   let previousDay=null,previousSession=null;
   const markerStep=STEPS[$('interval').value],dayMarkers=p.flatMap(x=>{
     let text=null;
-    if($('interval').value==='15m'&&x.session==='RTH'&&previousSession!=='RTH'&&x.t+markerStep<=closedBefore)text='RTH';
+    if(interval==='15m'&&x.session==='RTH'&&previousSession!=='RTH'&&x.t+markerStep<=closedBefore)text='RTH';
     else if(x.day!==previousDay)text=x.day.slice(5);
     previousDay=x.day;previousSession=x.session;
     return text?[{time:x.t/1000,position:'aboveBar',color:text==='RTH'?'#f8bc62':'#788ca5',shape:'circle',text}]:[];
@@ -1053,6 +1066,13 @@ function showStartupPreview(data){
  $('live-indicator').textContent='◌ ĐANG TẢI LỊCH SỬ';
  requestAnimationFrame(()=>{$('chart').dataset.firstPricePaintMs??=String(Math.round(performance.now()));});
 }
+function sameCandles(current,previous){
+ return current.length===previous.length&&current.every((bar,i)=>{
+   const old=previous[i];
+   return bar===old||(bar.t===old.t&&bar.end===old.end&&bar.o===old.o&&bar.h===old.h&&bar.l===old.l&&
+     bar.c===old.c&&bar.v===old.v&&bar.q===old.q&&bar.buy===old.buy&&bar.day===old.day&&bar.session===old.session);
+ });
+}
 function acceptChartData(source,fit,live,days=source.days){
  const step=STEPS[source.interval];
  const cutoff=Math.floor((source.serverTime-days*86400000)/step)*step;
@@ -1060,11 +1080,16 @@ function acceptChartData(source,fit,live,days=source.days){
  if(source.historical&&(!data.SPYUSDT.length||!data.QQQUSDT.length))throw Error('Kho chưa có nến M15 trong cửa sổ đã chọn');
  chartSource=source;
  if(oiStamp!==data.interval)void refreshOiWidths(data.interval);
- rows={SPYUSDT:analyze(data.SPYUSDT,step),QQQUSDT:analyze(data.QQQUSDT,step),COMPOSITE:analyze(composite(data.SPYUSDT,data.QQQUSDT,step),step)};
- volumeStrengthRows=analyze(data.SPYUSDT,step,{strength:calculateVolumeStrength(data.SPYUSDT,step)});
- spyVolumeDeltaRows=directionalVolumeDelta(rows.SPYUSDT,step);
+ // Reuse analysis when a live poll only advances the server clock.
+ const unchanged=chartLiveResponse&&live&&cache?.interval===data.interval&&cache.days===data.days&&
+   sameCandles(data.SPYUSDT,cache.SPYUSDT)&&sameCandles(data.QQQUSDT,cache.QQQUSDT);
+ if(!unchanged){
+  rows={SPYUSDT:analyze(data.SPYUSDT,step),QQQUSDT:analyze(data.QQQUSDT,step),COMPOSITE:analyze(composite(data.SPYUSDT,data.QQQUSDT,step),step)};
+  volumeStrengthRows=analyze(data.SPYUSDT,step,{strength:calculateVolumeStrength(data.SPYUSDT,step)});
+  spyVolumeDeltaRows=directionalVolumeDelta(rows.SPYUSDT,step);
   volumeStrengthMap=new Map(volumeStrengthRows.map(r=>[r.t,r]));
- maps=Object.fromEntries(Object.entries(rows).map(([k,v])=>[k,new Map(v.map(x=>[x.t,x]))]));
+  maps=Object.fromEntries(Object.entries(rows).map(([k,v])=>[k,new Map(v.map(x=>[x.t,x]))]));
+ }
  cache=data;
  if(oiWidthClock!==Math.floor(data.serverTime/step)){oiWidths=oiWidthByBar(oiAppliedSamples,step,data.serverTime);oiWidthClock=Math.floor(data.serverTime/step);}
  chartLiveResponse=Boolean(live&&!data.historical&&!data.partial);serverOffsetMs=data.serverTime-Date.now();lastSuccess=chartLiveResponse?new Date():null;restoreH1Colors(data);render(fit);setLive();
