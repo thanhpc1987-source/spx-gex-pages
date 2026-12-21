@@ -60,12 +60,13 @@ test('zone bars and labels stay in the price-axis pane and follow the price coor
   assert.equal(axis.paneViews,undefined);
   assert.equal(axis.priceAxisPaneViews().length,1);
   axis.draw({context:ctx,mediaSize:{width:64,height:190}});
-  const marks=calls.filter(([type,x,,w])=>type==='rect'&&x===0&&w===4);
+  const marks=calls.filter(([type,x,,w])=>type==='rect'&&x===0&&w===9);
   assert.equal(marks.length,2);
+  assert.equal(calls.filter(([type,x,,w,h])=>type==='rect'&&x===5&&w===57&&h===16).length,2);
   assert.ok(calls.some(row=>row[0]==='text'&&row[1].startsWith('HT²')));
   assert.ok(calls.some(row=>row[0]==='text'&&row[1].startsWith('KC²')));
   calls.length=0;
   scale=13;
   axis.draw({context:ctx,mediaSize:{width:64,height:190}});
-  assert.notDeepEqual(calls.filter(([type,x,,w])=>type==='rect'&&x===0&&w===4),marks);
+  assert.notDeepEqual(calls.filter(([type,x,,w])=>type==='rect'&&x===0&&w===9),marks);
 });

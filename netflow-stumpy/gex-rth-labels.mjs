@@ -1,7 +1,6 @@
 const LABEL_HEIGHT = 12;
-const LABEL_GAP = LABEL_HEIGHT + 1;
+const ZONE_HEIGHT = 16;
 const PRICE_BADGE_GAP = 17;
-const LABEL_OFFSETS = [0, -LABEL_GAP, LABEL_GAP, -2 * LABEL_GAP, 2 * LABEL_GAP];
 
 export class RthGexLabels {
   constructor() {
@@ -46,7 +45,6 @@ export class RthGexLabels {
     const formatter = series.priceFormatter();
     const placed = [];
     const seen = new Set();
-    const halfHeight = LABEL_HEIGHT / 2;
 
     ctx.save();
     ctx.font = '600 9px system-ui, sans-serif';
@@ -60,12 +58,12 @@ export class RthGexLabels {
       const text = (zone.kind === 'support' ? 'HT' : 'KC') + (joint ? '²' : '') + status;
       const a = series.priceToCoordinate(zone.high), b = series.priceToCoordinate(zone.low);
       if (Number.isFinite(a) && Number.isFinite(b) && Math.max(a,b) >= 0 && Math.min(a,b) <= height) {
-        const top = Math.max(0, Math.min(height - 4, Math.min(a,b)));
-        const bottom = Math.min(height, Math.max(top + 4, Math.max(a,b)));
+        const top = Math.max(0, Math.min(height - 7, Math.min(a,b)));
+        const bottom = Math.min(height, Math.max(top + 7, Math.max(a,b)));
         ctx.fillStyle = color;
-        ctx.fillRect(0, top, joint ? 4 : 2, bottom - top);
+        ctx.fillRect(0, top, joint ? 9 : 6, bottom - top);
       }
-      return {price:zone.center,text,color};
+      return {price:zone.center,text,color,zone:true};
     });
     for (const label of [...zoneLabels,...this.labels.toReversed()]) {
       const anchorY = series.priceToCoordinate(label.price);
@@ -74,14 +72,17 @@ export class RthGexLabels {
       const key = text + label.color;
       if (seen.has(key)) continue;
 
+      const boxHeight = label.zone ? ZONE_HEIGHT : LABEL_HEIGHT;
+      const halfHeight = boxHeight / 2;
+      const gap = boxHeight + 1;
       const center = Math.min(height - halfHeight, Math.max(halfHeight, Math.round(anchorY)));
-      const y = LABEL_OFFSETS.map(offset => center + offset).find(candidate =>
+      const y = [0,-gap,gap,-2*gap,2*gap].map(offset => center + offset).find(candidate =>
         candidate >= halfHeight && candidate <= height - halfHeight &&
-        (lastY === null || Math.abs(candidate - lastY) >= PRICE_BADGE_GAP) &&
-        placed.every(otherY => Math.abs(candidate - otherY) >= LABEL_GAP)
+        (lastY === null || Math.abs(candidate - lastY) >= PRICE_BADGE_GAP + (boxHeight-LABEL_HEIGHT)/2) &&
+        placed.every(other => Math.abs(candidate - other.y) >= halfHeight + other.halfHeight + 1)
       );
       if (y === undefined) continue;
-      placed.push(y);
+      placed.push({y,halfHeight});
       seen.add(key);
 
       ctx.strokeStyle = label.color;
@@ -91,11 +92,19 @@ export class RthGexLabels {
       ctx.lineTo(5, y);
       ctx.stroke();
 
-      const boxWidth = Math.min(width - 6, Math.ceil(ctx.measureText(text).width) + 6);
-      ctx.fillStyle = '#17283c';
-      ctx.fillRect(5, y - halfHeight, boxWidth, LABEL_HEIGHT);
-      ctx.fillStyle = label.color;
-      ctx.fillText(text, 8, y, boxWidth - 6);
+      if (label.zone) {
+        const boxWidth = width - 7;
+        ctx.fillStyle = label.color;
+        ctx.fillRect(5, y - halfHeight, boxWidth, boxHeight);
+        ctx.fillStyle = '#08121e';
+        ctx.fillText(text, 9, y, boxWidth - 8);
+      } else {
+        const boxWidth = Math.min(width - 6, Math.ceil(ctx.measureText(text).width) + 6);
+        ctx.fillStyle = '#17283c';
+        ctx.fillRect(5, y - halfHeight, boxWidth, boxHeight);
+        ctx.fillStyle = label.color;
+        ctx.fillText(text, 8, y, boxWidth - 6);
+      }
     }
     ctx.restore();
   }
