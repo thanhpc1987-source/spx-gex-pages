@@ -11,7 +11,7 @@ function readHistory(storage,interval,days,serverTime){
     if(saved?.version!==1||saved.interval!==interval||saved.days!==days||
       !Number.isFinite(saved.serverTime)||saved.serverTime>serverTime||
       serverTime-saved.serverTime>HISTORY_TTL)return null;
-    const data={interval,days,serverTime:saved.serverTime};
+    const data={interval,days,historyStart:saved.historyStart,serverTime:saved.serverTime};
     for(const symbol of SYMBOLS){
       const raw=saved[symbol];
       if(!Array.isArray(raw)||!raw.length||raw.length>20000)return null;
@@ -26,7 +26,7 @@ function saveHistory(storage,data){
   const key=data.interval+':'+data.days;
   if(key===historySavedKey&&Date.now()-historySavedAt<60000)return;
   try{
-    const saved={version:1,interval:data.interval,days:data.days,serverTime:data.serverTime};
+    const saved={version:1,interval:data.interval,days:data.days,historyStart:data.historyStart,serverTime:data.serverTime};
     for(const symbol of SYMBOLS)saved[symbol]=data[symbol].map(r=>[r.t,r.o,r.h,r.l,r.c,r.v,r.end,r.q,0,0,r.buy]);
     storage.setItem(HISTORY_KEY,JSON.stringify(saved));
     historySavedAt=Date.now();historySavedKey=key;
@@ -83,7 +83,7 @@ async function fetchRange(symbol,interval,start,end,step,get,signal,onLatest){
   });
   return pages.flat();
 }
-export async function load(interval,days,{signal,get=getJSON,previous=null,storage=browserStorage(),onPreview=null,previewSymbol=null}={}){
+export async function load(interval,days,{signal,get=getJSON,previous=null,storage=browserStorage(),onPreview=null,previewSymbol=null,warmupStart=null}={}){
   let active=true;
   const step=STEPS[interval];if(!step||![7,14,30].includes(days))throw Error('Khung thời gian/lịch sử không hợp lệ');
   const canCacheInfo=get===getJSON&&infoCache&&Date.now()-infoCachedAt<INFO_TTL;
@@ -98,10 +98,12 @@ export async function load(interval,days,{signal,get=getJSON,previous=null,stora
   const candlesTask=(async()=>{
     const {serverTime}=await get('/fapi/v1/time',signal);
     if(!Number.isFinite(serverTime))throw Error('Thời gian server không hợp lệ');
-    const start=Math.floor((serverTime-days*86400000)/step)*step;
-    const compatible=previous&&!previous.historical&&!previous.partial&&previous.interval===interval&&previous.days===days&&previous.serverTime<=serverTime;
+    const displayStart=Math.floor((serverTime-days*86400000)/step)*step;
+    const start=warmupStart?Math.min(displayStart,warmupStart(serverTime,days,step)):displayStart;
+    const compatible=previous&&!previous.historical&&!previous.partial&&previous.interval===interval&&(previous.days===days||warmupStart)&&previous.serverTime<=serverTime;
     const source=compatible?previous:readHistory(storage,interval,days,serverTime);
-    const reusable=!!source;
+    const cachedStart=source?.historyStart ?? (source && Math.floor((source.serverTime-source.days*86400000)/step)*step);
+    const reusable=!!source && cachedStart<=start;
     const previewRows=new Map();let previewPublished=false;
     const previewLatest=!reusable&&typeof onPreview==='function'?async(symbol,raw)=>{
       const bars=parseKlines(raw,serverTime,step,{includeOpen:true});
@@ -124,7 +126,7 @@ export async function load(interval,days,{signal,get=getJSON,previous=null,stora
       const merged=new Map(kept.map(x=>[x.t,x]));for(const row of fresh)merged.set(row.t,row);
       const bars=[...merged.values()].sort((a,b)=>a.t-b.t);if(!bars.length)throw Error(`${symbol}: không có dữ liệu nến`);return [symbol,bars];
     }));
-    return {serverTime,interval,days,incremental:reusable,restored:reusable&&!compatible,...Object.fromEntries(pairs)};
+    return {serverTime,interval,days,historyStart:start,incremental:reusable,restored:reusable&&!compatible,...Object.fromEntries(pairs)};
   })();
   try{
     const [contracts,data]=await Promise.all([contractsTask,candlesTask]);

@@ -1,5 +1,5 @@
 import {WLR_BAND_MODES} from './wlr-band-shape.mjs?v=20261129-band-shape1';
-import {WLR_ANGLE_MODE,WLR_RENKO_DAYS,RENKO_BRICK_ATR,normalizeRenkoBrickAtr} from './wlr-band-angle.mjs?v=20261220-spy-renko-spx1';
+import {WLR_ANGLE_MODE,WLR_RENKO_DAYS,RENKO_BRICK_ATR,normalizeRenkoBrickAtr} from './wlr-band-angle.mjs?v=20261220-renko-anchor1';
 
 const KEY='netflow:wlr-band-shape:v1';
 const MODE_LABELS=[['original','Gốc'],['segments','Nối đoạn'],['zigzag','Zigzag'],[WLR_ANGLE_MODE,'Zigzag 3 đoạn · Renko']];

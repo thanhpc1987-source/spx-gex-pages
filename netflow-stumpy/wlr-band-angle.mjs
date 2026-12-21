@@ -3,6 +3,20 @@ import {SpectrumPrimitive} from './spectrum-primitive.mjs?v=20261104-oi-smooth1'
 export const WLR_ANGLE_MODE = 'angle3';
 export const WLR_RENKO_DAYS = 14;
 const LOOKBACK_MS = WLR_RENKO_DAYS * 24 * 60 * 60 * 1000;
+const DAY_MS = 86400000;
+const WEEK_MS = 7 * DAY_MS;
+const MONDAY = Date.UTC(1970, 0, 5);
+
+function weekStart(time) {
+  return MONDAY + Math.floor((time - MONDAY) / WEEK_MS) * WEEK_MS;
+}
+
+// Include the WLR's 50 preceding closes and the ATR warm-up before the first anchor.
+export function renkoHistoryStart(now, days, step) {
+  const first = Math.floor(now / step) * step - Math.min(days, WLR_RENKO_DAYS) * DAY_MS;
+  return weekStart(first) - 50 * step;
+}
+
 const MAX_GROUP_SEGMENTS = 3;
 const STANDARD_GROUPING = {maxBars:24, minSegmentBars:3, confirmationBars:2, flatBars:5};
 const STABLE_SPY_GROUPING = {maxBars:48, minSegmentBars:5, confirmationBars:3, flatBars:8};
@@ -132,8 +146,8 @@ function groupForDisplay(points, segments, {closed, minimumIndex, directionSince
     group = [];
   }
   for (const segment of segments) {
-    // Fix SPY group boundaries before clipping the visible 14-day window.
-    let start = stable ? segment.start : Math.max(segment.start, minimumIndex);
+    // Assign whole groups before clipping their first visible segment.
+    let start = segment.start;
     while (start < segment.end) {
       const groupStart = group[0]?.start ?? start;
       const end = Math.min(segment.end, groupStart + maxBars);
@@ -149,35 +163,37 @@ function groupForDisplay(points, segments, {closed, minimumIndex, directionSince
   return groups;
 }
 
-export function angleBandSegments(bands, {step, now, candles = [], atrByTime = new Map(), brickMode = 'manual', brickAtr = RENKO_BRICK_ATR.default, stableSpy = false}) {
+export function angleBandSegments(bands, {step, now, candles = [], atrByTime = new Map(), brickMode = 'manual', brickAtr = RENKO_BRICK_ATR.default, stableSpy = false, visibleFrom = -Infinity}) {
   if (!finite(step) || step <= 0 || !finite(now)) return [];
   const stable = stableSpy && brickMode === 'auto';
   const grouping = stable ? STABLE_SPY_GROUPING : STANDARD_GROUPING;
   const latest = bands.findLast(row => finite(row?.t) && row.t <= now);
   if (!latest) return [];
-  const endTime = Math.min(now, latest.t + step);
-  const cutoff = endTime - LOOKBACK_MS;
+  const endTime = Math.min(Math.floor(now / step) * step, latest.t + step);
+  const cutoff = Math.max(visibleFrom, endTime - LOOKBACK_MS);
   const candlesByTime = new Map();
-  const candleCutoff = stable ? cutoff - grouping.maxBars * step : cutoff;
+  const candleCutoff = cutoff - grouping.maxBars * step;
   for (const candle of candles) {
     if (candle.t >= candleCutoff && candle.t + step <= now) candlesByTime.set(candle.t, candle);
   }
   const groups = [];
   const manualAtr = normalizeRenkoBrickAtr(brickAtr);
   let points = [];
-  function emitRun() {
+  function emitRun(weekBoundary = false) {
     if (!points.length) return;
     const run = points;
     points = [];
     const windowStart = run.findIndex(row => row.t >= cutoff);
     if (windowStart < 0) return;
     const firstOpen = run.findIndex(row => row.t + step > now);
-    const closed = firstOpen < 0 ? run.length : firstOpen;
+    const closed = weekBoundary ? run.length - 1 : firstOpen < 0 ? run.length : firstOpen;
     if (closed < grouping.minSegmentBars + 1) return;
     const last = Math.min(closed, run.length - 1);
     const {directions, multiplier} = renkoDirections(run, closed, atrByTime, brickMode, manualAtr, grouping.flatBars, stable);
     const {confirmed, tail, directionSince} = classifySegments(run, directions, closed, last, step, grouping);
-    if (run[last].t < latest.t && last < closed && directionSince !== null) {
+    if (weekBoundary) {
+      tail.confirmedAt = run[last].t;
+    } else if (run[last].t < latest.t && last < closed && directionSince !== null) {
       tail.confirmedAt = Math.max(directionSince, run[last].t + step);
     }
     const display = groupForDisplay(run, [...confirmed, tail], {
@@ -189,7 +205,13 @@ export function angleBandSegments(bands, {step, now, candles = [], atrByTime = n
 
   for (const row of bands) {
     if (finite(row?.t) && row.t > now) break;
-    if (!isBand(row) || (points.length && row.t - points.at(-1).t !== step)) emitRun();
+    const previous = points.at(-1);
+    if (!isBand(row) || (previous && row.t - previous.t !== step)) emitRun();
+    else if (previous && weekStart(previous.t) !== weekStart(row.t)) {
+      // End the previous rail at the boundary without fitting the new week's candle.
+      points.push(row);
+      emitRun(true);
+    }
     if (isBand(row)) points.push(row);
   }
   emitRun();
