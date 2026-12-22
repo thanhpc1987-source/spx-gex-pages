@@ -115,30 +115,32 @@ function classifySegments(points, directions, closed, last, step, {minSegmentBar
     const pivot = Math.max(start + minSegmentBars, pending.first - 1);
     if (pivot >= i) continue;
     const confirmedAt = points[i].t + step;
-    confirmed.push({start, end: pivot, direction, confirmedAt});
+    confirmed.push({start, end: pivot, direction, confirmedAt, directionSince});
     start = pivot;
     direction = next;
     directionSince = confirmedAt;
     pending = null;
   }
   return {confirmed, tail: {start, end: last, direction: direction ?? directions.at(-1) ?? 0,
-    confirmedAt: null}, directionSince};
+    confirmedAt: null, directionSince}};
 }
 
 // Limit each candle envelope to a short Renko group.
-function groupForDisplay(points, segments, {closed, minimumIndex, directionSince, step, candlesByTime, maxBars, stable}) {
+function groupForDisplay(points, segments, {closed, minimumIndex, step, candlesByTime, grouping, stable}) {
+  const {maxBars, confirmationBars} = grouping;
   const groups = [];
   let group = [];
   function emit() {
     if (!group.length) return;
     const first = group[0].start;
-    const last = group.at(-1).end;
+    // Both rails share one fit. Even a flat leg can move until the last leg is final.
+    const {end: last, confirmedAt} = group.at(-1);
     if (last > minimumIndex) {
       const model = {
         points: points.slice(first, last + 1),
         closed: Math.min(closed, last + 1) - first,
         visibleStart: Math.max(0, minimumIndex - first),
-        segments: group.map(segment => ({...segment, start: segment.start - first, end: segment.end - first}))
+        segments: group.map(segment => ({...segment, confirmedAt, start: segment.start - first, end: segment.end - first}))
       };
       const fit = stable ? fitStableAngleGroup : fitAngleGroup;
       groups.push({...model, geometry: fit(model, candlesByTime)});
@@ -151,9 +153,13 @@ function groupForDisplay(points, segments, {closed, minimumIndex, directionSince
     while (start < segment.end) {
       const groupStart = group[0]?.start ?? start;
       const end = Math.min(segment.end, groupStart + maxBars);
-      const confirmedAt = segment.confirmedAt ??
-        (directionSince !== null && end < closed && end < segment.end
-          ? Math.max(directionSince, points[end].t + step) : null);
+      let confirmedAt = segment.confirmedAt;
+      // A turn waiting for confirmation may still put its pivot BEFORE the cut.
+      // Once even the earliest future pivot is >= end, this prefix is immutable.
+      if (end - groupStart === maxBars && segment.directionSince !== null && end + confirmationBars <= closed) {
+        const safeAt = Math.max(segment.directionSince, points[end].t + confirmationBars * step);
+        confirmedAt = Math.min(confirmedAt ?? Infinity, safeAt);
+      }
       group.push({start, end, direction: segment.direction, confirmedAt});
       if (group.length >= MAX_GROUP_SEGMENTS || end - groupStart >= maxBars) emit();
       start = end;
@@ -190,14 +196,14 @@ export function angleBandSegments(bands, {step, now, candles = [], atrByTime = n
     if (closed < grouping.minSegmentBars + 1) return;
     const last = Math.min(closed, run.length - 1);
     const {directions, multiplier} = renkoDirections(run, closed, atrByTime, brickMode, manualAtr, grouping.flatBars, stable);
-    const {confirmed, tail, directionSince} = classifySegments(run, directions, closed, last, step, grouping);
+    const {confirmed, tail} = classifySegments(run, directions, closed, last, step, grouping);
     if (weekBoundary) {
       tail.confirmedAt = run[last].t;
-    } else if (run[last].t < latest.t && last < closed && directionSince !== null) {
-      tail.confirmedAt = Math.max(directionSince, run[last].t + step);
+    } else if (run[last].t < latest.t && last < closed && tail.directionSince !== null) {
+      tail.confirmedAt = Math.max(tail.directionSince, run[last].t + step);
     }
     const display = groupForDisplay(run, [...confirmed, tail], {
-      closed, minimumIndex: windowStart, directionSince, step, candlesByTime, maxBars: grouping.maxBars, stable
+      closed, minimumIndex: windowStart, step, candlesByTime, grouping, stable
     });
     if (display.length && run[last].t === latest.t) display.at(-1).brickAtr = multiplier;
     groups.push(...display);
