@@ -1,12 +1,12 @@
 import {gexDynamicMarks,createGexM5Feed} from './gex-dynamic.mjs?v=20261130-gex-dots1';
 import {isGexRth} from './gex-sl-refresh.mjs?v=20261130-gex-events1';
 
-import {drawGex} from './gex-profile.mjs?v=20261201-rth15';
+import {drawGex} from './gex-profile.mjs?v=20261224-gex-vn1';
 import {gexPotentialCurve} from './gex-potential.mjs?v=20261130-gex-auto8';
 import {SpectrumPrimitive} from './spectrum-primitive.mjs?v=20261104-oi-smooth1';
 import {gexAccelerationZones} from './gex-acceleration-zones.mjs?v=20261216-rth-zones2';
 import {RthGexLabels} from './gex-rth-labels.mjs?v=20261220-gex-axis-block1';
-import {mountGex0dteCompare} from './gex-0dte-compare-pair.mjs?v=20261220-gexsetup2';
+import {mountGex0dteCompare} from './gex-0dte-compare-pair.mjs?v=20261224-gex-vn1';
 import {pairedGexMappings,pairedGexZones} from './gex-dex-zones-pair.mjs?v=20261220-gex-dual-axis1';
 const VISIBLE_KEY='netflow:gex:visible:v1';
 const DOTS_KEY='netflow:gex:dots:v1';
@@ -21,7 +21,7 @@ export function mountGex({chart,price,context,chartSetup=null}){
   const toggle=label.querySelector('input'),settings=document.createElement('details');settings.id='gex-settings';
   settings.innerHTML='<summary>Phổ 0DTE · SPX / SPY</summary><div class="gex-panel"><label class="gex-switch"><input id="spx-0dte-gex-toggle" type="checkbox">Bên trái · SPX GEX 0DTE</label><label class="gex-switch"><input id="gex-panel-toggle" type="checkbox">Bên phải · SPY GEX 0DTE</label><label class="gex-switch"><input id="gex-dex-zones-toggle" type="checkbox">Vùng HT / KC từ GEX</label><label class="gex-switch" title="Vùng thoát nén RTH → GEX"><input id="gex-rth-zones-toggle" type="checkbox">Thoát nén RTH</label><label class="gex-switch"><input id="gex-line-toggle" type="checkbox">Line thế năng GEX</label><label class="gex-switch"><input id="gex-dots-toggle" type="checkbox">Chấm động trên line GEX</label><small id="gex-dynamic-status" role="status"></small><small>HT² / KC² trên trục giá là vùng SPX và SPY cùng xác nhận.</small></div>';
   const style=document.createElement('style');
-  style.textContent='#gex-settings summary{cursor:pointer;white-space:nowrap;font-size:12px}#gex-settings .gex-panel{position:fixed;top:78px;right:8px;z-index:210;box-sizing:border-box;width:min(430px,calc(100vw - 16px));max-height:calc(100dvh - 92px);overflow:auto;overscroll-behavior:contain;display:flex;flex-direction:column;gap:10px;padding:12px;background:#101e30;color:#e2e8f0;border:1px solid #4a657f;border-radius:9px;box-shadow:0 8px 26px #0008;white-space:normal}#gex-settings label:not(.gex-switch){display:flex;flex-direction:column;gap:4px;font-size:12px}#gex-settings .gex-switch{display:flex;gap:7px;align-items:center;min-height:32px}#gex-settings select{box-sizing:border-box;width:100%;background:#17283c;color:#e2e8f0;border:1px solid #496178;border-radius:5px;padding:7px;font-size:14px}#gex-settings small,#gex-tradytics-status{font-size:11px;line-height:1.5;white-space:normal;color:#b6c8dd}#gex-settings fieldset{min-width:0;margin:0;padding:9px;border:1px solid #3c536b;display:flex;flex-direction:column;gap:9px}#gex-settings legend{font-size:12px;color:#ffe4a0}#gex-settings button{min-height:36px;white-space:normal}@media(max-width:600px){#gex-settings .gex-panel{top:66px;max-height:calc(100dvh - 80px)}#gex-settings select{font-size:16px}}';
+  style.textContent='#gex-settings summary{cursor:pointer;white-space:nowrap;font-size:12px}#gex-settings>summary[data-late]{color:#ffb45b}#gex-settings .gex-panel{position:fixed;top:78px;right:8px;z-index:210;box-sizing:border-box;width:min(430px,calc(100vw - 16px));max-height:calc(100dvh - 92px);overflow:auto;overscroll-behavior:contain;display:flex;flex-direction:column;gap:10px;padding:12px;background:#101e30;color:#e2e8f0;border:1px solid #4a657f;border-radius:9px;box-shadow:0 8px 26px #0008;white-space:normal}#gex-settings label:not(.gex-switch){display:flex;flex-direction:column;gap:4px;font-size:12px}#gex-settings .gex-switch{display:flex;gap:7px;align-items:center;min-height:32px}#gex-settings select{box-sizing:border-box;width:100%;background:#17283c;color:#e2e8f0;border:1px solid #496178;border-radius:5px;padding:7px;font-size:14px}#gex-settings small,#gex-tradytics-status{font-size:11px;line-height:1.5;white-space:normal;color:#b6c8dd}#gex-settings fieldset{min-width:0;margin:0;padding:9px;border:1px solid #3c536b;display:flex;flex-direction:column;gap:9px}#gex-settings legend{font-size:12px;color:#ffe4a0}#gex-settings button{min-height:36px;white-space:normal}@media(max-width:600px){#gex-settings .gex-panel{top:66px;max-height:calc(100dvh - 80px)}#gex-settings select{font-size:16px}}';
   settings.append(style);document.querySelector('.chart-actions').append(settings);
   const leftToggle=document.getElementById('spx-0dte-gex-toggle');leftToggle.checked=true;
   try{leftToggle.checked=localStorage.getItem('netflow:gex:spx0dte-visible:v1')!=='false';}catch{}
@@ -68,7 +68,7 @@ export function mountGex({chart,price,context,chartSetup=null}){
     dotFeedBusy=true;nextDotCheck=Date.now()+30000;
     try{m5Rows=await getM5();primitive.redraw();}finally{dotFeedBusy=false;}
   }
-  let zeroDtePair=null,zeroDteRange=5;
+  let zeroDtePair=null,zeroDteRange=5,profileFreshness={};
   let mappings=pairedGexMappings(null);
   function overlayGex(series,rangePct,label){
     if(!series)return null;
@@ -94,9 +94,9 @@ export function mountGex({chart,price,context,chartSetup=null}){
     const layouts=pairedGexLayouts(scope.mediaSize.width,anchor);
     const priceToY=v=>price.priceToCoordinate(v),lineProfile=lineToggle.checked;
     const left=leftToggle.checked?overlayGex(zeroDtePair?.spx0dte,zeroDteRange,'SPX GEX 0DTE'):null;
-    if(left)drawGex({...scope,layout:layouts.left,profile:left.profile,mapping:left.mapping,anchor,priceToY,lineProfile:lineToggle.checked,markers:dynamic(state,left)});
+    if(left)drawGex({...scope,layout:layouts.left,updateStatus:profileFreshness.left,profile:left.profile,mapping:left.mapping,anchor,priceToY,lineProfile:lineToggle.checked,markers:dynamic(state,left)});
     const marks=right?dynamic(state,right):null;
-    if(right)drawGex({...scope,layout:layouts.right,profile:right.profile,mapping:right.mapping,anchor,priceToY,lineProfile,markers:marks});
+    if(right)drawGex({...scope,layout:layouts.right,updateStatus:profileFreshness.right,profile:right.profile,mapping:right.mapping,anchor,priceToY,lineProfile,markers:marks});
   });price.attachPrimitive(primitive);
   const axisLabels=new RthGexLabels();
   price.attachPrimitive(axisLabels);
@@ -144,9 +144,15 @@ export function mountGex({chart,price,context,chartSetup=null}){
     else if(!dotsToggle.checked)dotStatus.textContent='Chấm động đang tắt';
     
     if(refresh)void refreshDots();panelToggle.checked=toggle.checked;
-    const summary=settings.querySelector('summary');
-    summary.textContent='Phổ 0DTE · '+(toggle.checked?'BẬT':'TẮT');
+    syncProfileSummary();
     primitive.redraw();
+  }
+  function syncProfileSummary(){
+    const summary=settings.querySelector('summary');
+    const enabled=leftToggle.checked||toggle.checked;
+    const late=Boolean((leftToggle.checked&&profileFreshness.left?.late)||(toggle.checked&&profileFreshness.right?.late));
+    summary.toggleAttribute('data-late',late);
+    summary.textContent='Phổ 0DTE · '+(late?'TRỄ LỊCH':enabled?'BẬT':'TẮT');
   }
   function persistVisibility(){
     try{localStorage.setItem('netflow:gex:spx0dte-visible:v1',String(leftToggle.checked));globalThis.localStorage.setItem(VISIBLE_KEY,String(toggle.checked));globalThis.localStorage.setItem(LINE_KEY,String(lineToggle.checked));globalThis.localStorage.setItem(DOTS_KEY,String(dotsToggle.checked));}catch{throw Error('Không lưu được lựa chọn hiển thị GEX.');}
@@ -181,6 +187,10 @@ export function mountGex({chart,price,context,chartSetup=null}){
   const profilePanel=mountGex0dteCompare(settings.querySelector('.gex-panel'), {
     savedSetup:savedGex?.profile,
     restoreVisibility:!savedGex,
+    onFreshness(freshness) {
+      profileFreshness=freshness;
+      syncProfileSummary();primitive.redraw();
+    },
     enableProfiles({left, right}) {
       if (left) leftToggle.checked = true;
       if (right) toggle.checked = true;

@@ -1,4 +1,4 @@
-import {GEX_SLOTS} from './gex-local-schedule.mjs?v=local1';
+import {GEX_SLOTS, gexScheduleStatus} from './gex-local-schedule.mjs?v=20261224-gex-vn1';
 import {ny, closeMinute} from './rth-structure.mjs';
 import {isUsMarketTradingDay} from './market-calendar.mjs';
 
@@ -10,6 +10,9 @@ const AUTO_KEY = STATE_KEY + ':paired-auto-slot';
 const BUDGET_KEY = STATE_KEY + ':daily-budget';
 const AUTO_LIMIT = 42;
 const RANGES = [0, 1, 2, 5];
+const vietnamTime = {timeZone:'Asia/Ho_Chi_Minh', hour:'2-digit', minute:'2-digit', hourCycle:'h23'};
+const scheduleTime = new Intl.DateTimeFormat('vi-VN', vietnamTime);
+const snapshotTime = new Intl.DateTimeFormat('vi-VN', {...vietnamTime, day:'2-digit', month:'2-digit', second:'2-digit'});
 const PROFILES = {
   left:{symbol:'SPX', label:'SPX GEX 0DTE'},
   right:{symbol:'SPY', label:'SPY GEX 0DTE'}
@@ -225,12 +228,12 @@ async function readApiKey() {
   return new TextDecoder().decode(bytes);
 }
 
-export async function mountGex0dteCompare(field, {enableProfiles = () => {}, savedSetup = null, restoreVisibility = true} = {}) {
+export async function mountGex0dteCompare(field, {enableProfiles = () => {}, savedSetup = null, restoreVisibility = true, onFreshness = () => {}} = {}) {
   const section = document.createElement('section');
   section.className = 'gex-0dte-compare';
   section.innerHTML = '<h3>Hai phổ GEX 0DTE</h3>' +
     '<label>Phạm vi<select class="profile-range"><option value="1">±1%</option><option value="2">±2%</option><option value="5">±5%</option><option value="0">Toàn bộ</option></select></label>' +
-    '<small class="profile-left-status"></small><small class="profile-status"></small>' +
+    '<small class="profile-left-status" role="status"></small><small class="profile-status" role="status"></small>' +
     '<button type="button" class="profile-save" disabled>Lưu cả hai phổ</button><button type="button" class="profile-restore" disabled>Khôi phục phổ đã lưu</button>' +
     '<button type="button" class="profile-import" disabled>Nạp phổ từ tệp JSON</button><input type="file" class="profile-files" accept=".json,application/json" multiple hidden>' +
     '<small class="profile-storage" role="status">Đang đọc dữ liệu trên thiết bị…</small>' +
@@ -242,7 +245,7 @@ export async function mountGex0dteCompare(field, {enableProfiles = () => {}, sav
     '<small class="profile-usage"></small><small class="profile-account-usage"></small><small class="profile-schedule"></small>' +
     '<small>Trục SPYUSDT dùng strike SPX chia 10 và giữ nguyên strike SPY.</small>';
   const style = document.createElement('style');
-  style.textContent = '.gex-0dte-compare{padding:10px;border:1px solid #496178;border-radius:7px;background:#101a27;white-space:normal}.gex-0dte-compare h3{font-size:14px;margin:0 0 8px}.gex-0dte-compare small{display:block;margin:6px 0}.gex-0dte-compare select,.gex-0dte-compare button{width:100%;min-height:36px;margin:4px 0}.gex-0dte-compare .profile-usage,.gex-0dte-compare .profile-account-usage{font-size:13px!important;color:#9be9ff!important;font-weight:700}';
+  style.textContent = '.gex-0dte-compare{padding:10px;border:1px solid #496178;border-radius:7px;background:#101a27;white-space:normal}.gex-0dte-compare h3{font-size:14px;margin:0 0 8px}.gex-0dte-compare small{display:block;margin:6px 0}.gex-0dte-compare select,.gex-0dte-compare button{width:100%;min-height:36px;margin:4px 0}#gex-settings .gex-0dte-compare [data-late]{color:#ffb45b;font-weight:700}.gex-0dte-compare .profile-usage,.gex-0dte-compare .profile-account-usage{font-size:13px!important;color:#9be9ff!important;font-weight:700}';
   section.append(style);
   field.prepend(section);
 
@@ -285,18 +288,34 @@ export async function mountGex0dteCompare(field, {enableProfiles = () => {}, sav
     if (usage.textContent !== local) usage.textContent = local;
     if (accountUsage.textContent !== account) accountUsage.textContent = account;
   }
-  function describe(name) {
-    const entry = entries[name];
-    return PROFILES[name].label + ' · ' + (entry ? stamp(entry.snapshotAt) : 'chưa có dữ liệu') +
-      (entry?.sourceSpotFallback ? ' · giá tham chiếu ước tính' : '');
+  let lastFreshness = '';
+  function showFreshness(expected = gexScheduleStatus(Date.now()).expected) {
+    const freshness = {};
+    for (const [name, node] of [['left', leftStatus], ['right', rightStatus]]) {
+      const entry = entries[name];
+      const timestamp = Date.parse(entry?.snapshotAt);
+      const late = expected !== null && (!Number.isFinite(timestamp) || timestamp < expected);
+      const text = (name === 'left' ? 'Trái · ' : 'Phải · ') + PROFILES[name].label + ' · ' +
+        (entry ? 'Cập nhật ' + stamp(timestamp) + ' giờ VN' : 'chưa có dữ liệu') +
+        (late ? ' · Trễ mốc ' + scheduleTime.format(expected) + ' VN' : '') +
+        (entry?.sourceSpotFallback ? ' · giá tham chiếu ước tính' : '') +
+        (held ? ' · đang giữ bản khôi phục' : '');
+      node.toggleAttribute('data-late', late);
+      if (node.textContent !== text) node.textContent = text;
+      freshness[name] = {late, label:entry ? snapshotTime.format(timestamp) + ' VN' : ''};
+    }
+    const signature = JSON.stringify(freshness);
+    if (signature !== lastFreshness) {
+      lastFreshness = signature;
+      onFreshness(freshness);
+    }
   }
   function syncControls() {
     saveButton.disabled = busy || !Object.keys(entries).length;
     restoreButton.disabled = importButton.disabled = callButton.disabled = busy;
   }
   function show() {
-    leftStatus.textContent = 'Trái · ' + describe('left');
-    rightStatus.textContent = 'Phải · ' + describe('right') + (held ? ' · đang giữ bản khôi phục' : '');
+    showFreshness();
     syncControls();
     globalThis.dispatchEvent(new CustomEvent('netflow:gex-0dte-pair', {detail:{
       pair:{spx0dte:entries.left, spy0dte:entries.right}, rangePct:range
@@ -525,8 +544,12 @@ export async function mountGex0dteCompare(field, {enableProfiles = () => {}, sav
     showUsage();
     const now = Date.now();
     const budget = dailyBudget(now);
-    const text = 'Lịch chung 09:31–12:26 ET · tối đa 21 mốc/phiên · ' + budget.count + '/' +
-      AUTO_LIMIT + ' lượt API tự động trên thiết bị. Cần mở tab và lưu khóa.' +
+    const planned = gexScheduleStatus(now);
+    showFreshness(planned.expected);
+    const hours = planned.count ? 'Lịch chung ' + scheduleTime.format(planned.first) + '–' +
+      scheduleTime.format(planned.last) + ' giờ VN · ' + planned.count + ' mốc' : 'Hôm nay thị trường Mỹ nghỉ';
+    const text = hours + ' · ' + budget.count + '/' + AUTO_LIMIT +
+      ' lượt API tự động trên thiết bị. Cần mở tab và lưu khóa.' +
       (held ? ' Đang tạm dừng lịch để giữ bản khôi phục.' : '');
     if (schedule.textContent !== text) schedule.textContent = text;
     if (document.hidden || held || busy || credentialBusy || !savedCredential || Date.now() < cooldown()) return;

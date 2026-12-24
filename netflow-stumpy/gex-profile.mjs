@@ -54,7 +54,7 @@ export function gexLayout(width,anchor){
   const x=Math.max(half+margin,Math.min(width-half-margin,anchor+half+12));
   return {x,half,mobile,rowPixels:mobile?3:2,font:mobile?11:12};
 }
-export function drawGex({context:ctx,mediaSize:{width,height},profile,basis,scale,anchor,priceToY,mapping,lineProfile=false,markers=null,layout=null}){
+export function drawGex({context:ctx,mediaSize:{width,height},profile,basis,scale,anchor,priceToY,mapping,lineProfile=false,markers=null,layout=null,updateStatus=null}){
   if(!profile||!Number.isFinite(anchor)||width<40||!(height>0))return;
   if(!mapping&&(!Number.isFinite(basis)||!(scale>0)))return;
   const convert=k=>mapping?k*mapping.ratio+mapping.offset:gexPrice(k,basis,scale);
@@ -76,13 +76,19 @@ export function drawGex({context:ctx,mediaSize:{width,height},profile,basis,scal
     ctx.fillStyle='rgba(5,14,27,.22)';ctx.fillRect(x-half-3,top,half*2+6,bottom-top);
     ctx.strokeStyle='#b9cee080';ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(x,top);ctx.lineTo(x,bottom);ctx.stroke();
     const titleY=Math.max(font+2,top-3);
-    ctx.fillStyle='rgba(8,18,32,.93)';ctx.fillRect(x-half-3,titleY-font-2,half*2+6,font*(lineProfile?3:2)+12);
-    ctx.font=`600 ${font}px sans-serif`;ctx.textAlign='center';ctx.fillStyle='#e2e8f0';ctx.fillText(profile.label??'GEX',x,titleY);
-    if(profile.view==='call-put'){
-      ctx.fillStyle='#35e5b1';ctx.fillText('Call',x-half*.5,titleY+font+4);
-      ctx.fillStyle='#ff6870';ctx.fillText('Put',x+half*.5,titleY+font+4);
+    const updateOffset=updateStatus?.label?font+3:0;
+    ctx.fillStyle='rgba(8,18,32,.93)';ctx.fillRect(x-half-3,titleY-font-2,half*2+6,font*(lineProfile?3:2)+12+updateOffset);
+    ctx.font=`600 ${font}px sans-serif`;ctx.textAlign='center';ctx.fillStyle=updateStatus?.late?'#ffb45b':'#e2e8f0';ctx.fillText(profile.label??'GEX',x,titleY);
+    if(updateOffset){
+      ctx.font=`500 ${font-1}px sans-serif`;
+      ctx.fillText(updateStatus.label,x,titleY+updateOffset,half*2);
+      ctx.font=`600 ${font}px sans-serif`;
     }
-    if(lineProfile&&profile.potential){ctx.fillStyle='#e2e8f0';ctx.fillText('U · thế năng',x,titleY+font*2+8);}
+    if(profile.view==='call-put'){
+      ctx.fillStyle='#35e5b1';ctx.fillText('Call',x-half*.5,titleY+font+4+updateOffset);
+      ctx.fillStyle='#ff6870';ctx.fillText('Put',x+half*.5,titleY+font+4+updateOffset);
+    }
+    if(lineProfile&&profile.potential){ctx.fillStyle='#e2e8f0';ctx.fillText('U · thế năng',x,titleY+font*2+8+updateOffset);}
   }
   for(const b of visible.values()){
     const strength=Math.min(1,Math.abs(b.force)/10),length=Math.max(1.5,strength*half);
