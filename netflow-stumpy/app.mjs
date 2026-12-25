@@ -7,7 +7,7 @@ import {mountSpyBodyDivergence} from './spy-body-divergence-ui.mjs?v=20261129-bo
 let spyBodyDivergenceLayer;
 import {mountPriceWedges} from './price-wedge-ui.mjs?v=20261129-wedge1';
 let priceWedgeLayer;
-import {mountGex} from './gex-ui-pair.mjs?v=20261224-gex-signed0';
+import {mountGex} from './gex-ui-pair.mjs?v=20261224-gex-save1';
 let gexLayer;let gexFlowState={};
 import {clusterTakerNf} from './cluster-taker-nf.mjs?v=20261218-candle-body-live2';
 import {clusterCandleBody} from './cluster-candle-body.mjs?v=20261218-candle-body-live2';
@@ -299,7 +299,8 @@ async function saveChartSetup(){
   if(!button||button.disabled)return;
   button.disabled=true;
   try{
-    const gex=await gexLayer?.saveSetup();
+    if(!gexLayer)throw Error('Chờ Phổ 0DTE khởi tạo rồi lưu lại.');
+    const gex=await gexLayer.saveSetup();
     const paneHeightRatios=capturePaneHeightRatios(chart);
     if(!paneHeightRatios)throw Error('Chưa đo được kích thước pane; chờ chart hiển thị rồi lưu lại');
     const controls={};for(const id of SETUP_CONTROL_IDS){const node=$(id);if(node)controls[id]=node.type==='checkbox'?node.checked:node.value;}

@@ -277,6 +277,7 @@ export async function mountGex0dteCompare(field, {enableProfiles = () => {}, sav
   let lastSlot = '', localBudget = {day:'', count:0};
   let writes = Promise.resolve();
   if (RANGES.includes(savedSetup?.range)) range = savedSetup.range;
+  if (typeof savedSetup?.remember === 'boolean') remember.checked = savedSetup.remember;
   if (['pair', 'left', 'right'].includes(savedSetup?.scope)) scopeInput.value = savedSetup.scope;
   rangeSelect.value = String(range);
 
@@ -567,5 +568,5 @@ export async function mountGex0dteCompare(field, {enableProfiles = () => {}, sav
   setInterval(tick, 5000);
   document.addEventListener('visibilitychange', tick);
   for (const event of ['pageshow','focus','online']) globalThis.addEventListener(event, tick);
-  return {captureSetup: () => ({range, scope:scopeInput.value})};
+  return {captureSetup: () => ({range:Number(rangeSelect.value), scope:scopeInput.value, remember:remember.checked})};
 }

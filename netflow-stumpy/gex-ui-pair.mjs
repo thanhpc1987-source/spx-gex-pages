@@ -7,7 +7,7 @@ import {gexPotentialCurve} from './gex-potential.mjs?v=20261130-gex-auto8';
 import {SpectrumPrimitive} from './spectrum-primitive.mjs?v=20261104-oi-smooth1';
 import {gexAccelerationZones} from './gex-acceleration-zones.mjs?v=20261216-rth-zones2';
 import {RthGexLabels} from './gex-rth-labels.mjs?v=20261220-gex-axis-block1';
-import {mountGex0dteCompare} from './gex-0dte-compare-pair.mjs?v=20261224-gex-vn1';
+import {mountGex0dteCompare} from './gex-0dte-compare-pair.mjs?v=20261224-gex-save1';
 import {pairedGexMappings,pairedGexZones} from './gex-dex-zones-pair.mjs?v=20261220-gex-dual-axis1';
 const VISIBLE_KEY='netflow:gex:visible:v1';
 const DOTS_KEY='netflow:gex:dots:v1';
@@ -59,8 +59,12 @@ export function mountGex({chart,price,context,chartSetup=null}){
   const wells=document.getElementById('gex-wells-toggle');
   for(const [node,key] of [[dashed,'dashed'],[wells,'wells']]){
     const storageKey='netflow:gex:0dte:'+key+':v1';
-    node.checked=savedGex?.[key]??true;
-    try{const pref=localStorage.getItem(storageKey);if(pref!==null)node.checked=pref==='true';}catch{}
+    // Explicit chart setup takes precedence over later unsaved changes.
+    if(typeof savedGex?.[key]==='boolean')node.checked=savedGex[key];
+    else{
+      node.checked=true;
+      try{const pref=localStorage.getItem(storageKey);if(pref!==null)node.checked=pref==='true';}catch{}
+    }
     node.addEventListener('change',()=>{
       try{localStorage.setItem(storageKey,String(node.checked));}catch{}
       primitive.redraw();
@@ -222,6 +226,10 @@ export function mountGex({chart,price,context,chartSetup=null}){
     mappings=pairedGexMappings(zeroDtePair);
     syncSupportResistance();syncAccelerationLines();primitive.redraw();
   });
+  if(savedGex){
+    publishZoneToggle('sr',srZonesToggle.checked);
+    publishZoneToggle('rth',rthZonesToggle.checked);
+  }
   const profilePanel=mountGex0dteCompare(settings.querySelector('.gex-panel'), {
     savedSetup:savedGex?.profile,
     restoreVisibility:!savedGex,
