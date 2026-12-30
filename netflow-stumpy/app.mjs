@@ -1,3 +1,4 @@
+import {mountEsCrosshair} from './es-crosshair.mjs?v=20261230-es-crosshair1';
 import {shapeWlrBands,priorBandAtr,wlrBandPlotData} from './wlr-band-shape.mjs?v=20261129-body-div1';
 import {mountWlrBandShape} from './wlr-band-shape-ui.mjs?v=20261220-wlr-lock1';
 import {WLR_ANGLE_MODE,renkoHistoryStart,angleBandSegments,mountWlrAngleBands} from './wlr-band-angle.mjs?v=20261220-wlr-lock1';
@@ -481,6 +482,7 @@ function init(){
   // Restore the saved proportional split once; later resizes follow the chart's stretch factors.
   if(!restorePaneHeightRatios(chart,readChartSetup()?.paneHeightRatios))restorePaneHeightRatios(chart,[.67,.26,.07]);
   marks=L.createSeriesMarkers(price,[]);
+  mountEsCrosshair({chart,price,host:$('chart'),symbolControl:$('symbol'),settingsTools});
   chart.subscribeCrosshairMove(p=>{if(!p.sourceEvent)return;inspectedTime=p.time?p.time*1000:null;showTooltip(inspectedTime??rows[$('symbol').value]?.at(-1)?.t);});
   $('chart').addEventListener('pointerleave',()=>{inspectedTime=null;showTooltip(rows[$('symbol').value]?.at(-1)?.t);});
   chart.timeScale().subscribeVisibleLogicalRangeChange(()=>{scheduleDaySeparators();scheduleH1H4Strip();});
