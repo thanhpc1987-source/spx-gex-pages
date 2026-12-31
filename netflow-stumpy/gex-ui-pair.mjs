@@ -11,7 +11,7 @@ import {mountGex0dteCompare,profileStore} from './gex-0dte-compare-pair.mjs?v=20
 import {momentumLayout} from './profile-momentum-core.mjs?v=20261231-dp-momentum2';
 import {mountMomentum,drawDarkProfile} from './profile-momentum-ui.mjs?v=20261231-spx-nf1';
 import {pairedGexMappings,pairedGexZones} from './gex-dex-zones-pair.mjs?v=20261220-gex-dual-axis1';
-import {HEDGE_MODES,modeName,hedgeSpectrum,hedgeSummary,drawHedge} from './gex-hedge-pressure.mjs?v=20261231-hedge-m15live1';
+import {HEDGE_MODES,modeName,sameHedgeSession,hedgeSpectrum,hedgeSummary,drawHedge} from './gex-hedge-pressure.mjs?v=20261231-hedge-opt1';
 const HEDGE_MODE_KEY='netflow:gex:profile-mode:v1';
 const VISIBLE_KEY='netflow:gex:visible:v1';
 const DOTS_KEY='netflow:gex:dots:v1';
@@ -114,8 +114,9 @@ export function mountGex({chart,price,context,chartSetup=null}){
   }
   function syncHedge(){
     const mode=modeSelect.value,state=context(),now=state.now??Date.now(),isGex=mode==='gex';
-    hedgeHelp.textContent=isGex?'Phổ GEX gốc: độ dài thanh chuẩn hóa riêng SPX và SPY; dấu gamma không phải hướng lệnh.': mode==='hedge'?'H = −GEX × % thân nến M15 SPYUSDT đang chạy (proxy cho SPX/SPY), độc lập khung chart. Xanh = mua, đỏ = bán; chỉ dùng nến M15 RTH cùng ngày nguồn. Bản cũ chỉ tham chiếu.':'Mỗi strike: H↑ = −0,1 × GEX; H↓ = +0,1 × GEX. Trái là giá giảm 0,1%, phải là giá tăng 0,1%. Xanh mua, đỏ bán; viền vàng đánh dấu strike có |H| cao nhất trong phạm vi chọn. Xấp xỉ tuyến tính tại snapshot, không cần nến giá và không tái tính gamma. Độ mới chỉ phụ thuộc thời điểm GEX.';
-    hedgeReadout.hidden=isGex;
+    state.hedgePriceRefs=new Map();
+    hedgeHelp.textContent=isGex?'Phổ GEX gốc: độ dài thanh chuẩn hóa riêng SPX và SPY; dấu gamma không phải hướng lệnh.': mode==='hedge'?'H = −GEX × % thân nến M15 SPYUSDT đang chạy (proxy cho SPX/SPY), độc lập khung chart. Xanh = mua, đỏ = bán; chỉ dùng nến M15 RTH cùng ngày nguồn. Bản cũ chỉ tham chiếu; viền vàng là MAX |H| trong phạm vi chọn, không phải strike gần giá nhất.':'Mỗi strike: H↑ = −0,1 × GEX; H↓ = +0,1 × GEX. Trái là giá giảm 0,1%, phải là giá tăng 0,1%. Xanh mua, đỏ bán; viền vàng đánh dấu strike có |H| cao nhất trong phạm vi chọn. Xấp xỉ tuyến tính tại snapshot, không cần nến giá và không tái tính gamma. Độ mới chỉ phụ thuộc thời điểm GEX.';
+    hedgeReadout.hidden=isGex||(!leftToggle.checked&&!toggle.checked);
     if(isGex){hedgeData={left:null,right:null};hedgeReadout.textContent='';return;}
     const mapped=(series)=>hedgeSpectrum(series,mappings[series?.symbol],state,zeroDteRange,mode,pairHeld,now);
     hedgeData={left:leftToggle.checked?mapped(zeroDtePair?.spx0dte):null,right:toggle.checked?mapped(zeroDtePair?.spy0dte):null};
@@ -284,7 +285,7 @@ export function mountGex({chart,price,context,chartSetup=null}){
       try { persistVisibility(); } catch {}
     }
   }).catch(()=>null);
-  update();return {update,saveSetup,needsHedgeM15:()=>modeSelect.value==='hedge'&&(leftToggle.checked||toggle.checked),refreshHedge:()=>{if(modeSelect.value==='hedge'){syncHedge();primitive.redraw();}}};
+  update();return {update,saveSetup,needsHedgeM15:(now=Date.now(),liveOnly=false)=>modeSelect.value==='hedge'&&[[leftToggle.checked,zeroDtePair?.spx0dte],[toggle.checked,zeroDtePair?.spy0dte]].some(([on,series])=>on&&series&&(!liveOnly||sameHedgeSession(series,now))),refreshHedge:()=>{if(modeSelect.value==='hedge'){syncHedge();primitive.redraw();}}};
 }
 
 
