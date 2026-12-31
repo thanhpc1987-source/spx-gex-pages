@@ -2,25 +2,28 @@ import {gammaField,drawField} from './gex-field-0dte.mjs?v=20261224-gex-signed0'
 import {gexDynamicMarks,createGexM5Feed} from './gex-dynamic.mjs?v=20261130-gex-dots1';
 import {isGexRth} from './gex-sl-refresh.mjs?v=20261130-gex-events1';
 
-import {drawGex} from './gex-profile.mjs?v=20261224-gex-vn1';
+import {drawGex} from './gex-profile.mjs?v=20261231-dp-momentum1';
 import {gexPotentialCurve} from './gex-potential.mjs?v=20261130-gex-auto8';
 import {SpectrumPrimitive} from './spectrum-primitive.mjs?v=20261104-oi-smooth1';
 import {gexAccelerationZones} from './gex-acceleration-zones.mjs?v=20261216-rth-zones2';
 import {RthGexLabels} from './gex-rth-labels.mjs?v=20261220-gex-axis-block1';
-import {mountGex0dteCompare} from './gex-0dte-compare-pair.mjs?v=20261224-gex-save1';
+import {mountGex0dteCompare,profileStore} from './gex-0dte-compare-pair.mjs?v=20261231-dp-momentum1';
+import {momentumLayout} from './profile-momentum-core.mjs?v=20261231-dp-momentum1';
+import {mountMomentum,drawDarkProfile} from './profile-momentum-ui.mjs?v=20261231-dp-momentum1';
 import {pairedGexMappings,pairedGexZones} from './gex-dex-zones-pair.mjs?v=20261220-gex-dual-axis1';
 const VISIBLE_KEY='netflow:gex:visible:v1';
 const DOTS_KEY='netflow:gex:dots:v1';
 const LINE_KEY='netflow:gex:paired-potential-line:v1';
 const RTH_ZONES_KEY='netflow:gex:rth-zones:v1';
 const GEX_DEX_ZONES_KEY='netflow:gex-dex:zones:v1';
+const DP_VISIBLE_KEY='netflow:gex:dark-pool-visible:v1';
 export function mountGex({chart,price,context,chartSetup=null}){
   const label=document.createElement('label');
   label.innerHTML='<input id="gex-spectrum-toggle" type="checkbox">Phổ 0DTE';
   const anchor=document.getElementById('alignment')?.closest('label');
   if(anchor)anchor.after(label);else document.querySelector('.toggles').append(label);
   const toggle=label.querySelector('input'),settings=document.createElement('details');settings.id='gex-settings';
-  settings.innerHTML='<summary>Phổ 0DTE · SPX / SPY</summary><div class="gex-panel"><label class="gex-switch"><input id="spx-0dte-gex-toggle" type="checkbox">Bên trái · SPX GEX 0DTE</label><label class="gex-switch"><input id="gex-panel-toggle" type="checkbox">Bên phải · SPY GEX 0DTE</label><label class="gex-switch"><input id="gex-dex-zones-toggle" type="checkbox">Vùng HT / KC từ GEX</label><label class="gex-switch" title="Vùng thoát nén RTH → GEX"><input id="gex-rth-zones-toggle" type="checkbox">Thoát nén RTH</label><label class="gex-switch"><input id="gex-line-toggle" type="checkbox">Đường phổ GEX nét liền</label><label class="gex-switch"><input id="gex-dashed-toggle" type="checkbox">Đường thế năng nét đứt</label><label class="gex-switch"><input id="gex-wells-toggle" type="checkbox">Vùng hút ước tính</label><small>Nét đứt xanh trái: GEX dương · đỏ cam phải: GEX âm. Thanh dài hơn biểu thị lực hút ước tính mạnh hơn trong từng phổ. Vàng đứt: ranh giới. Dùng ATR(14) khung đang mở và dữ liệu GEX đã nạp.</small><label class="gex-switch"><input id="gex-dots-toggle" type="checkbox">Chấm động trên line GEX</label><small id="gex-dynamic-status" role="status"></small><small>HT² / KC² trên trục giá là vùng SPX và SPY cùng xác nhận.</small></div>';
+  settings.innerHTML='<summary>Phổ 0DTE · SPX / SPY</summary><div class="gex-panel"><label class="gex-switch"><input id="spx-0dte-gex-toggle" type="checkbox">Bên trái · SPX GEX 0DTE</label><label class="gex-switch"><input id="gex-panel-toggle" type="checkbox">Bên phải · SPY GEX 0DTE</label><label class="gex-switch"><input id="gex-dark-pool-toggle" type="checkbox">Dark Pool SPY 5 phiên · tím</label><label class="gex-switch"><input id="gex-dex-zones-toggle" type="checkbox">Vùng HT / KC từ GEX</label><label class="gex-switch" title="Vùng thoát nén RTH → GEX"><input id="gex-rth-zones-toggle" type="checkbox">Thoát nén RTH</label><label class="gex-switch"><input id="gex-line-toggle" type="checkbox">Đường phổ GEX nét liền</label><label class="gex-switch"><input id="gex-dashed-toggle" type="checkbox">Đường thế năng nét đứt</label><label class="gex-switch"><input id="gex-wells-toggle" type="checkbox">Vùng hút ước tính</label><small>Nét đứt xanh trái: GEX dương · đỏ cam phải: GEX âm. Thanh dài hơn biểu thị lực hút ước tính mạnh hơn trong từng phổ. Vàng đứt: ranh giới. Dùng ATR(14) khung đang mở và dữ liệu GEX đã nạp.</small><label class="gex-switch"><input id="gex-dots-toggle" type="checkbox">Chấm động trên line GEX</label><small id="gex-dynamic-status" role="status"></small><small>HT² / KC² trên trục giá là vùng SPX và SPY cùng xác nhận.</small></div>';
   const style=document.createElement('style');
   style.textContent='#gex-settings summary{cursor:pointer;white-space:nowrap;font-size:12px}#gex-settings>summary[data-late]{color:#ffb45b}#gex-settings .gex-panel{position:fixed;top:78px;right:8px;z-index:210;box-sizing:border-box;width:min(430px,calc(100vw - 16px));max-height:calc(100dvh - 92px);overflow:auto;overscroll-behavior:contain;display:flex;flex-direction:column;gap:10px;padding:12px;background:#101e30;color:#e2e8f0;border:1px solid #4a657f;border-radius:9px;box-shadow:0 8px 26px #0008;white-space:normal}#gex-settings label:not(.gex-switch){display:flex;flex-direction:column;gap:4px;font-size:12px}#gex-settings .gex-switch{display:flex;gap:7px;align-items:center;min-height:32px}#gex-settings select{box-sizing:border-box;width:100%;background:#17283c;color:#e2e8f0;border:1px solid #496178;border-radius:5px;padding:7px;font-size:14px}#gex-settings small,#gex-tradytics-status{font-size:11px;line-height:1.5;white-space:normal;color:#b6c8dd}#gex-settings fieldset{min-width:0;margin:0;padding:9px;border:1px solid #3c536b;display:flex;flex-direction:column;gap:9px}#gex-settings legend{font-size:12px;color:#ffe4a0}#gex-settings button{min-height:36px;white-space:normal}@media(max-width:600px){#gex-settings .gex-panel{top:66px;max-height:calc(100dvh - 80px)}#gex-settings select{font-size:16px}}';
   settings.append(style);document.querySelector('.chart-actions').append(settings);
@@ -45,6 +48,10 @@ export function mountGex({chart,price,context,chartSetup=null}){
     lineToggle.checked=savedLine!==null&&savedLine!==undefined?savedLine==='true':setup?.gex?.pairedPotentialLinesEnabled??true;
   }catch{}
   const savedGex=chartSetup?.gex?.version>=11?chartSetup.gex:null;
+  const darkToggle=document.getElementById('gex-dark-pool-toggle');
+  darkToggle.checked=typeof savedGex?.darkPoolEnabled==='boolean'?savedGex.darkPoolEnabled:true;
+  if(typeof savedGex?.darkPoolEnabled!=='boolean')try{darkToggle.checked=localStorage.getItem(DP_VISIBLE_KEY)!=='false';}catch{}
+  const momentum=mountMomentum({chart,context,settings,chartSetup,profileStore});
   if(savedGex){
     for(const [node,value] of [
       [leftToggle,savedGex.spx0dteGexEnabled],[toggle,savedGex.enabled],
@@ -84,7 +91,7 @@ export function mountGex({chart,price,context,chartSetup=null}){
     dotFeedBusy=true;nextDotCheck=Date.now()+30000;
     try{m5Rows=await getM5();primitive.redraw();}finally{dotFeedBusy=false;}
   }
-  let zeroDtePair=null,zeroDteRange=5,profileFreshness={};
+  let zeroDtePair=null,zeroDteRange=5,profileFreshness={},darkPool=null;
   let mappings=pairedGexMappings(null);
   function overlayGex(series,rangePct,label){
     if(!series)return null;
@@ -93,12 +100,6 @@ export function mountGex({chart,price,context,chartSetup=null}){
     const peak=Math.max(1,...rows.map(row=>Math.abs(row.net)));
     const potential=series.greek==='delta_flow'?null:gexPotentialCurve(series.rows,series.sourceSpot,{rangePct:7});
     return {mapping:mappings[series.symbol],snapshotAt:series.snapshotAt,symbol:series.symbol,revision:series.snapshotAt+':'+series.rows.length,profile:{label,bins:rows.map(row=>({strike:row.strike,force:10*Math.abs(row.net)/peak,sign:Math.sign(row.net)})),potential}};
-  }
-  function pairedGexLayouts(width,anchor){
-    const mobile=width<600,half=Math.min(width*(mobile?.16:.15),mobile?46:92),gap=Math.max(10,half*.2),total=half*4+gap;
-    const start=Math.max(8,Math.min(width-total-8,anchor+12));
-    const layout=x=>({x,half,mobile,rowPixels:mobile?3:2,font:mobile?10:12});
-    return {left:layout(start+half),right:layout(start+half*3+gap)};
   }
   const fields=new Map();
   function paintField(scope,state,layout,series,toY){
@@ -125,12 +126,12 @@ export function mountGex({chart,price,context,chartSetup=null}){
   }
   const primitive=new SpectrumPrimitive(scope=>{
     const state=context();
-    if(state.symbol!=='SPYUSDT'||!Number.isFinite(state.anchor))return;
-    const anchor=chart.timeScale().timeToCoordinate(state.anchor/1000);
-    if(!Number.isFinite(anchor))return;
+    if(state.symbol!=='SPYUSDT'||scope.mediaSize.width<180)return;
+    const rawAnchor=Number.isFinite(state.anchor)?chart.timeScale().timeToCoordinate(state.anchor/1000):null;
+    const anchor=Number.isFinite(rawAnchor)?rawAnchor:scope.mediaSize.width-1;
     const selected = zeroDtePair?.spy0dte;
     const right = toggle.checked ? overlayGex(selected, zeroDteRange, 'SPY GEX 0DTE') : null;
-    const layouts=pairedGexLayouts(scope.mediaSize.width,anchor);
+    const layouts=momentumLayout(scope.mediaSize.width,anchor,darkToggle.checked&&Boolean(darkPool));
     const priceToY=v=>price.priceToCoordinate(v),lineProfile=lineToggle.checked;
     const left=leftToggle.checked?overlayGex(zeroDtePair?.spx0dte,zeroDteRange,'SPX GEX 0DTE'):null;
     if(left)drawGex({...scope,layout:layouts.left,updateStatus:profileFreshness.left,profile:left.profile,mapping:left.mapping,anchor,priceToY,lineProfile:lineToggle.checked,markers:dynamic(state,left)});
@@ -138,6 +139,7 @@ export function mountGex({chart,price,context,chartSetup=null}){
     if(right)drawGex({...scope,layout:layouts.right,updateStatus:profileFreshness.right,profile:right.profile,mapping:right.mapping,anchor,priceToY,lineProfile,markers:marks});
     paintField(scope,state,layouts.left,left,priceToY);
     paintField(scope,state,layouts.right,right,priceToY);
+    if(darkToggle.checked&&darkPool)drawDarkProfile(scope,layouts.dark,darkPool,priceToY,Date.now());
   });price.attachPrimitive(primitive);
   const axisLabels=new RthGexLabels();
   price.attachPrimitive(axisLabels);
@@ -186,11 +188,11 @@ export function mountGex({chart,price,context,chartSetup=null}){
     
     if(refresh)void refreshDots();panelToggle.checked=toggle.checked;
     syncProfileSummary();
-    primitive.redraw();
+    momentum.update();primitive.redraw();
   }
   function syncProfileSummary(){
     const summary=settings.querySelector('summary');
-    const enabled=leftToggle.checked||toggle.checked;
+    const enabled=leftToggle.checked||toggle.checked||darkToggle.checked;
     const late=Boolean((leftToggle.checked&&profileFreshness.left?.late)||(toggle.checked&&profileFreshness.right?.late));
     summary.toggleAttribute('data-late',late);
     summary.textContent='Phổ 0DTE · '+(late?'TRỄ LỊCH':enabled?'BẬT':'TẮT');
@@ -203,8 +205,9 @@ export function mountGex({chart,price,context,chartSetup=null}){
   async function saveSetup(){
     const panel=await profilePanel;
     if(!panel)throw Error('Bảng Phổ 0DTE chưa sẵn sàng.');
-    return {version:11,source:'TRADYTICS',symbol:'SPX',group:'spx0dte+spy0dte',spx0dteGexEnabled:leftToggle.checked,enabled:toggle.checked,dexEnabled:false,dexLineEnabled:false,lineEnabled:lineToggle.checked,pairedPotentialLinesEnabled:lineToggle.checked,dashed:dashed.checked,wells:wells.checked,dotsEnabled:dotsToggle.checked,rthZonesEnabled:rthZonesToggle.checked,srZonesEnabled:srZonesToggle.checked,panelOpen:settings.open,profile:panel.captureSetup()};
+    return {version:12,darkPoolEnabled:darkToggle.checked,momentumEnabled:momentum.enabled(),source:'TRADYTICS',symbol:'SPX',group:'spx0dte+spy0dte',spx0dteGexEnabled:leftToggle.checked,enabled:toggle.checked,dexEnabled:false,dexLineEnabled:false,lineEnabled:lineToggle.checked,pairedPotentialLinesEnabled:lineToggle.checked,dashed:dashed.checked,wells:wells.checked,dotsEnabled:dotsToggle.checked,rthZonesEnabled:rthZonesToggle.checked,srZonesEnabled:srZonesToggle.checked,panelOpen:settings.open,profile:panel.captureSetup()};
   }
+  darkToggle.addEventListener('change',()=>{try{localStorage.setItem(DP_VISIBLE_KEY,String(darkToggle.checked));}catch{}update({refresh:false});});
   leftToggle.addEventListener('change',()=>{update({refresh:false});try{persistVisibility();}catch{}});
   toggle.addEventListener('change',()=>{update({refresh:false});try{persistVisibility();}catch{}});
   panelToggle.addEventListener('change',()=>{toggle.checked=panelToggle.checked;update({refresh:false});try{persistVisibility();}catch{}});
@@ -223,7 +226,8 @@ export function mountGex({chart,price,context,chartSetup=null}){
     const detail=event.detail;if(!detail?.pair)return;
     fields.clear();
     zeroDtePair=detail.pair;zeroDteRange=[0,1,2,5].includes(Number(detail.rangePct))?Number(detail.rangePct):5;
-    mappings=pairedGexMappings(zeroDtePair);
+    mappings=pairedGexMappings(zeroDtePair);darkPool=detail.darkPool??null;
+    momentum.receive(zeroDtePair,mappings,darkPool,detail.held);
     syncSupportResistance();syncAccelerationLines();primitive.redraw();
   });
   if(savedGex){

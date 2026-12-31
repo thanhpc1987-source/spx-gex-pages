@@ -8,7 +8,7 @@ import {mountSpyBodyDivergence} from './spy-body-divergence-ui.mjs?v=20261129-bo
 let spyBodyDivergenceLayer;
 import {mountPriceWedges} from './price-wedge-ui.mjs?v=20261129-wedge1';
 let priceWedgeLayer;
-import {mountGex} from './gex-ui-pair.mjs?v=20261224-gex-save1';
+import {mountGex} from './gex-ui-pair.mjs?v=20261231-dp-momentum1';
 let gexLayer;let gexFlowState={};
 import {clusterTakerNf} from './cluster-taker-nf.mjs?v=20261218-candle-body-live2';
 import {clusterCandleBody} from './cluster-candle-body.mjs?v=20261218-candle-body-live2';
@@ -314,7 +314,7 @@ async function saveChartSetup(){
     const verified=restoredSetup?.paneHeightRatios;
     if(!verified||verified.length!==paneHeightRatios.length||verified.some((ratio,index)=>ratio!==paneHeightRatios[index]))throw Error('Chưa xác nhận được tỷ lệ pane đã lưu; hãy thử lại');
     button.textContent='✓ '+paneHeightRatios.map(ratio=>Math.round(ratio*100)).join('/')+'%';
-    button.title='Đã lưu setup chart trên trình duyệt này · tỷ lệ pane Giá / SPY V / C Taker NF: '+paneHeightRatios.map(ratio=>(ratio*100).toFixed(1)+'%').join(' / ')+(tkV2Saved?'':' · Phần setup TK V₂ chưa lưu được; xem trạng thái riêng của TK V₂.');
+    button.title='Đã lưu setup chart trên trình duyệt này · tỷ lệ các pane: '+paneHeightRatios.map(ratio=>(ratio*100).toFixed(1)+'%').join(' / ')+(tkV2Saved?'':' · Phần setup TK V₂ chưa lưu được; xem trạng thái riêng của TK V₂.');
   }catch(error){button.textContent='Không lưu được';button.title=error.message;}
   finally{button.disabled=false;}
   clearTimeout(saveSetupTimer);saveSetupTimer=setTimeout(()=>{button.textContent='Lưu setup';button.title='Lưu lựa chọn biểu đồ, Phổ 0DTE, tỷ lệ các ô và vùng thời gian trên trình duyệt này';},1800);

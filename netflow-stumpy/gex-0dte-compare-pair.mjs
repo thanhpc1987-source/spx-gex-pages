@@ -1,6 +1,7 @@
 import {GEX_SLOTS, gexScheduleStatus} from './gex-local-schedule.mjs?v=20261224-gex-vn1';
 import {ny, closeMinute} from './rth-structure.mjs';
 import {isUsMarketTradingDay} from './market-calendar.mjs';
+import {darkPlan,cleanDark,parseDark,DP_WINDOW,DP_AUTO_LIMIT} from './profile-momentum-core.mjs?v=20261231-dp-momentum1';
 
 const STATE_KEY = 'netflow:spx-spy-0dte:v1';
 const SAVED_KEY = STATE_KEY + ':saved';
@@ -9,6 +10,8 @@ const COOLDOWN_KEY = STATE_KEY + ':retry-at';
 const AUTO_KEY = STATE_KEY + ':paired-auto-slot';
 const BUDGET_KEY = STATE_KEY + ':daily-budget';
 const AUTO_LIMIT = 42;
+const DARK_AUTO_KEY = STATE_KEY + ':dark-auto-session';
+const AUTO_TOTAL = AUTO_LIMIT + DP_AUTO_LIMIT;
 const RANGES = [0, 1, 2, 5];
 const vietnamTime = {timeZone:'Asia/Ho_Chi_Minh', hour:'2-digit', minute:'2-digit', hourCycle:'h23'};
 const scheduleTime = new Intl.DateTimeFormat('vi-VN', vietnamTime);
@@ -47,14 +50,14 @@ function openProfileDb() {
   return profileDb;
 }
 
-async function profileStore(key, value) {
+export async function profileStore(key, value) {
   const db = await openProfileDb();
   const writing = value !== undefined;
   return new Promise((resolve, reject) => {
     const tx = db.transaction('profiles', writing ? 'readwrite' : 'readonly');
     const store = tx.objectStore('profiles');
     const req = writing ? store.put(value, key) : store.get(key);
-    const timer = setTimeout(() => tx.abort(), 3000);
+    const timer = setTimeout(() => {try{tx.abort();}catch{}}, 3000);
     tx.oncomplete = () => { clearTimeout(timer); resolve(writing ? value : req.result); };
     tx.onabort = () => { clearTimeout(timer); reject(tx.error || Error('Storage aborted')); };
   });
@@ -68,7 +71,8 @@ function unpackProfile(record) {
     if (!profile) continue;
     try { entries[name] = normalize(profile, name, profile.target?.price); } catch {}
   }
-  return Object.keys(entries).length ? {...record, entries} : null;
+  const darkPool=cleanDark(record.darkPool);
+  return Object.keys(entries).length||darkPool ? {...record, entries,darkPool} : null;
 }
 
 function readLegacy(saved) {
@@ -98,9 +102,9 @@ async function saveProfile(key, record) {
   }
 }
 
-function packProfile(entries, range, held) {
+function packProfile(entries, range, held, darkPool=null) {
   return {
-    version:1, range, held, updatedAt:Date.now(),
+    version:1, range, held, updatedAt:Date.now(),darkPool:cleanDark(darkPool),
     entries:Object.fromEntries(Object.entries(entries).map(([name, profile]) => {
       const {symbol, greek, dte, unit, spot, snapshotAt, target, rows} = profile;
       return [name, {symbol, greek, dte, unit, spot, snapshotAt, target,
@@ -140,6 +144,8 @@ function rateLimitMessage() {
 }
 async function request(path, params, key, label, onResponse, charge) {
   if (Date.now() < cooldown()) throw Error(rateLimitMessage());
+  const u=readUsage(),cap=charge?AUTO_TOTAL:50;
+  if((u.attempts??0)>=cap||(u.accountLimit>0&&u.accountUsed>=Math.min(cap,u.accountLimit)))throw Error('Đã chạm giới hạn API '+cap+' lượt/ngày.');
   charge?.();
   const url = new URL('/api/public/v1/' + path, 'https://tradytics.com');
   url.search = new URLSearchParams({...params, apiKey:key});
@@ -231,17 +237,17 @@ async function readApiKey() {
 export async function mountGex0dteCompare(field, {enableProfiles = () => {}, savedSetup = null, restoreVisibility = true, onFreshness = () => {}} = {}) {
   const section = document.createElement('section');
   section.className = 'gex-0dte-compare';
-  section.innerHTML = '<h3>Hai phổ GEX 0DTE</h3>' +
+  section.innerHTML = '<h3>Hai phổ GEX 0DTE + Dark Pool</h3>' +
     '<label>Phạm vi<select class="profile-range"><option value="1">±1%</option><option value="2">±2%</option><option value="5">±5%</option><option value="0">Toàn bộ</option></select></label>' +
-    '<small class="profile-left-status" role="status"></small><small class="profile-status" role="status"></small>' +
-    '<button type="button" class="profile-save" disabled>Lưu cả hai phổ</button><button type="button" class="profile-restore" disabled>Khôi phục phổ đã lưu</button>' +
+    '<small class="profile-left-status" role="status"></small><small class="profile-status" role="status"></small><small class="profile-dark-status" role="status"></small>' +
+    '<button type="button" class="profile-save" disabled>Lưu các phổ đang hiển thị</button><button type="button" class="profile-restore" disabled>Khôi phục phổ đã lưu</button>' +
     '<button type="button" class="profile-import" disabled>Nạp phổ từ tệp JSON</button><input type="file" class="profile-files" accept=".json,application/json" multiple hidden>' +
     '<small class="profile-storage" role="status">Đang đọc dữ liệu trên thiết bị…</small>' +
     '<label>Khóa API Tradytics<input class="manual-api-key" type="password" autocomplete="off" placeholder="Dán khóa API"></label>' +
     '<label class="gex-switch"><input class="profile-remember" type="checkbox" checked>Lưu khóa mã hóa trên thiết bị này</label>' +
     '<small class="profile-key-status" role="status"></small>' +
     '<label>Phổ cần gọi<select class="manual-api-scope"><option value="pair">Cả hai phổ</option><option value="left">SPX GEX 0DTE</option><option value="right">SPY GEX 0DTE</option></select></label>' +
-    '<button type="button" class="manual-api-call" disabled>Gọi GEX ngay</button><small class="manual-api-status" role="status"></small>' +
+    '<button type="button" class="manual-api-call" disabled>Gọi GEX ngay</button><button type="button" class="dark-api-call" disabled>Nạp Dark Pool 5 phiên (1 API)</button><small class="manual-api-status" role="status"></small>' +
     '<small class="profile-usage"></small><small class="profile-account-usage"></small><small class="profile-schedule"></small>' +
     '<small>Trục SPYUSDT dùng strike SPX chia 10 và giữ nguyên strike SPY.</small>';
   const style = document.createElement('style');
@@ -254,7 +260,7 @@ export async function mountGex0dteCompare(field, {enableProfiles = () => {}, sav
   const saveButton = find('.profile-save'), restoreButton = find('.profile-restore');
   const importButton = find('.profile-import'), fileInput = find('.profile-files');
   const storageStatus = find('.profile-storage'), keyStatus = find('.profile-key-status');
-  const leftStatus = find('.profile-left-status'), rightStatus = find('.profile-status');
+  const leftStatus = find('.profile-left-status'), rightStatus = find('.profile-status'),darkStatus=find('.profile-dark-status'),darkButton=find('.dark-api-call');
   const usage = find('.profile-usage'), accountUsage = find('.profile-account-usage'), schedule = find('.profile-schedule');
   const callButton = find('.manual-api-call'), callStatus = find('.manual-api-status');
   const keyInput = find('.manual-api-key'), scopeInput = find('.manual-api-scope'), remember = find('.profile-remember');
@@ -270,11 +276,11 @@ export async function mountGex0dteCompare(field, {enableProfiles = () => {}, sav
 
   const [live, backup] = await Promise.all([loadProfile(STATE_KEY), loadProfile(SAVED_KEY)]);
   const initial = live ?? backup;
-  let entries = initial?.entries ?? {};
+  let entries = initial?.entries ?? {},darkPool=initial?.darkPool??null;
   let range = initial?.held ? initial.range : readLocal(STATE_KEY + ':range', initial?.range);
   if (!RANGES.includes(range)) range = 5;
   let held = Boolean(initial?.held), revision = 0, busy = false;
-  let lastSlot = '', localBudget = {day:'', count:0};
+  let lastSlot = '',lastDarkSlot='', localBudget = {day:'', count:0};
   let writes = Promise.resolve();
   if (RANGES.includes(savedSetup?.range)) range = savedSetup.range;
   if (typeof savedSetup?.remember === 'boolean') remember.checked = savedSetup.remember;
@@ -312,14 +318,17 @@ export async function mountGex0dteCompare(field, {enableProfiles = () => {}, sav
     }
   }
   function syncControls() {
-    saveButton.disabled = busy || !Object.keys(entries).length;
-    restoreButton.disabled = importButton.disabled = callButton.disabled = busy;
+    saveButton.disabled = busy || (!Object.keys(entries).length&&!darkPool);
+    restoreButton.disabled = importButton.disabled = callButton.disabled = darkButton.disabled = busy;
   }
   function show() {
     showFreshness();
+    const expected=darkPlan().source,late=darkPool&&darkPool.date!==expected;
+    darkStatus.textContent=darkPool?'Dark Pool SPY 5 phiên · đến '+darkPool.date+' · nạp '+stamp(darkPool.fetchedAt)+(late?' · CŨ':''):'Dark Pool SPY 5 phiên · chờ nguồn '+expected;
+    darkStatus.toggleAttribute('data-late',Boolean(late));
     syncControls();
     globalThis.dispatchEvent(new CustomEvent('netflow:gex-0dte-pair', {detail:{
-      pair:{spx0dte:entries.left, spy0dte:entries.right}, rangePct:range
+      pair:{spx0dte:entries.left, spy0dte:entries.right}, rangePct:range,darkPool,held
     }}));
   }
   function setRange(value) {
@@ -328,11 +337,11 @@ export async function mountGex0dteCompare(field, {enableProfiles = () => {}, sav
     writeLocal(STATE_KEY + ':range', value);
   }
   function showSaved(record, label) {
-    const names = Object.keys(record.entries).map(name => PROFILES[name].label).join(', ');
+    const names = [...Object.keys(record.entries).map(name => PROFILES[name].label),...(record.darkPool?['Dark Pool']:[])].join(', ');
     storageStatus.textContent = label + ' ' + names + (record.updatedAt ? ' · ' + stamp(record.updatedAt) : ' · bản lưu cũ');
   }
   function persistLive() {
-    const record = packProfile(entries, range, held);
+    const record = packProfile(entries, range, held,darkPool);
     writes = writes.then(() => saveProfile(STATE_KEY, record)).catch(() => {
       storageStatus.textContent = 'Dữ liệu đang hiển thị nhưng thiết bị chưa lưu được.';
     });
@@ -355,11 +364,11 @@ export async function mountGex0dteCompare(field, {enableProfiles = () => {}, sav
     if (held) void persistLive();
   });
   saveButton.addEventListener('click', async () => {
-    if (busy || !Object.keys(entries).length) return;
+    if (busy || (!Object.keys(entries).length&&!darkPool)) return;
     busy = true;
     syncControls();
     try {
-      const record = packProfile(entries, range, false);
+      const record = packProfile(entries, range, false,darkPool);
       await saveProfile(SAVED_KEY, record);
       showSaved(record, 'Đã lưu');
     } catch {
@@ -374,7 +383,7 @@ export async function mountGex0dteCompare(field, {enableProfiles = () => {}, sav
     try {
       const saved = await loadProfile(SAVED_KEY);
       if (!saved) { storageStatus.textContent = 'Chưa thấy bản phổ đã lưu trên trình duyệt này.'; return; }
-      entries = saved.entries;
+      entries = saved.entries;darkPool=saved.darkPool??null;
       held = true;
       setRange(RANGES.includes(saved.range) ? saved.range : range);
       enableProfiles({left:Boolean(entries.left), right:Boolean(entries.right)});
@@ -444,7 +453,7 @@ export async function mountGex0dteCompare(field, {enableProfiles = () => {}, sav
 
   async function runApi(names, slot = '') {
     if (busy || credentialBusy) return;
-    const manual = !slot;
+    const manual = !slot,onlyDark=names.length===1&&names[0]==='dark',autoDark=onlyDark&&!manual;
     if (Date.now() < cooldown()) {
       if (manual) callStatus.textContent = rateLimitMessage();
       return;
@@ -463,14 +472,26 @@ export async function mountGex0dteCompare(field, {enableProfiles = () => {}, sav
           return true;
         }
         if (!manual) {
-          if (held || document.hidden || dueSlot(Date.now()) !== slot || lastSlot === slot || readLocal(AUTO_KEY, '') === slot ||
-              dailyBudget(Date.now()).count >= AUTO_LIMIT || Date.now() < cooldown()) return true;
-          lastSlot = slot;
-          writeLocal(AUTO_KEY, slot);
+          if(held||document.hidden||Date.now()<cooldown())return true;
+          if(autoDark){
+            const plan=darkPlan();
+            if(!plan.auto||slot!=='dark:'+plan.day||darkPool?.date===plan.source||(lastDarkSlot===slot||readLocal(DARK_AUTO_KEY,'')===slot))return true;
+            lastDarkSlot=slot;writeLocal(DARK_AUTO_KEY,slot);
+          }else{
+            if(dueSlot(Date.now())!==slot||lastSlot===slot||readLocal(AUTO_KEY,'')===slot||dailyBudget(Date.now()).count>=AUTO_LIMIT)return true;
+            lastSlot=slot;writeLocal(AUTO_KEY,slot);
+          }
         }
         callStatus.textContent = (manual ? 'Đang gọi ' : 'Đang gọi theo lịch ') +
-          (names.length === 2 ? 'hai phổ GEX…' : PROFILES[names[0]].label + '…');
+          (onlyDark?'Dark Pool 5 phiên…':names.length === 2 ? 'hai phổ GEX…' : PROFILES[names[0]].label + '…');
         const results = [], shown = {};
+        if(onlyDark){
+          const plan=darkPlan();
+          const raw=await request('darkpool/levels',{symbol:'SPY',date:plan.source,window:DP_WINDOW,limit:200},key,'Dark Pool',response=>{accepted ||= Boolean(response?.ok);showUsage();},autoDark?()=>{}:undefined);
+          darkPool=parseDark(raw,plan.source,Date.now());
+          if(manual)held=false;
+          show();await persistLive();callStatus.textContent='Đã nạp Dark Pool SPY 5 phiên · đến '+darkPool.date+' · 1 lượt API.';return true;
+        }
         for (const name of names) {
           let result;
           try {
@@ -514,6 +535,7 @@ export async function mountGex0dteCompare(field, {enableProfiles = () => {}, sav
       showUsage();
     }
   }
+  darkButton.addEventListener('click',()=>void runApi(['dark']));
   callButton.addEventListener('click', () => {
     const selected = scopeInput.value;
     void runApi(selected === 'pair' ? ['left','right'] : [selected]);
@@ -550,14 +572,16 @@ export async function mountGex0dteCompare(field, {enableProfiles = () => {}, sav
     const hours = planned.count ? 'Lịch chung ' + scheduleTime.format(planned.first) + '–' +
       scheduleTime.format(planned.last) + ' giờ VN · ' + planned.count + ' mốc' : 'Hôm nay thị trường Mỹ nghỉ';
     const text = hours + ' · ' + budget.count + '/' + AUTO_LIMIT +
-      ' lượt API tự động trên thiết bị. Cần mở tab và lưu khóa.' +
+      ' lượt GEX tự động · Dark Pool tối đa 1 · tổng '+AUTO_TOTAL+'/50 lượt/ngày. Cần mở tab và lưu khóa.' +
       (held ? ' Đang tạm dừng lịch để giữ bản khôi phục.' : '');
     if (schedule.textContent !== text) schedule.textContent = text;
     if (document.hidden || held || busy || credentialBusy || !savedCredential || Date.now() < cooldown()) return;
     const slot = dueSlot(now);
     if (slot && lastSlot !== slot && readLocal(AUTO_KEY, '') !== slot && budget.count < AUTO_LIMIT) {
-      void runApi(['left','right'], slot);
+      void runApi(['left','right'], slot);return;
     }
+    const dpPlan=darkPlan(now),darkSlot='dark:'+dpPlan.day;
+    if(dpPlan.auto&&darkPool?.date!==dpPlan.source&&lastDarkSlot!==darkSlot&&readLocal(DARK_AUTO_KEY,'')!==darkSlot)void runApi(['dark'],darkSlot);
   }
   if (restoreVisibility && held) enableProfiles({left:Boolean(entries.left), right:Boolean(entries.right)});
   if (backup) showSaved(backup, 'Có bản phổ đã lưu');

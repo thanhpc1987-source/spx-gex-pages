@@ -78,7 +78,7 @@ export function drawGex({context:ctx,mediaSize:{width,height},profile,basis,scal
     const titleY=Math.max(font+2,top-3);
     const updateOffset=updateStatus?.label?font+3:0;
     ctx.fillStyle='rgba(8,18,32,.93)';ctx.fillRect(x-half-3,titleY-font-2,half*2+6,font*(lineProfile?3:2)+12+updateOffset);
-    ctx.font=`600 ${font}px sans-serif`;ctx.textAlign='center';ctx.fillStyle=updateStatus?.late?'#ffb45b':'#e2e8f0';ctx.fillText(profile.label??'GEX',x,titleY);
+    ctx.font=`600 ${font}px sans-serif`;ctx.textAlign='center';ctx.fillStyle=updateStatus?.late?'#ffb45b':'#e2e8f0';ctx.fillText(profile.label??'GEX',x,titleY,half*2);
     if(updateOffset){
       ctx.font=`500 ${font-1}px sans-serif`;
       ctx.fillText(updateStatus.label,x,titleY+updateOffset,half*2);
@@ -88,7 +88,7 @@ export function drawGex({context:ctx,mediaSize:{width,height},profile,basis,scal
       ctx.fillStyle='#35e5b1';ctx.fillText('Call',x-half*.5,titleY+font+4+updateOffset);
       ctx.fillStyle='#ff6870';ctx.fillText('Put',x+half*.5,titleY+font+4+updateOffset);
     }
-    if(lineProfile&&profile.potential){ctx.fillStyle='#e2e8f0';ctx.fillText('U · thế năng',x,titleY+font*2+8+updateOffset);}
+    if(lineProfile&&profile.potential){ctx.fillStyle='#e2e8f0';ctx.fillText('U · thế năng',x,titleY+font*2+8+updateOffset,half*2);}
   }
   for(const b of visible.values()){
     const strength=Math.min(1,Math.abs(b.force)/10),length=Math.max(1.5,strength*half);
