@@ -73,7 +73,7 @@ let chart,price,series={},marks,cache=null,chartLiveResponse=false,rows={},volum
 const colors={SPYUSDT:'#5ba8ff',QQQUSDT:'#c194ff',COMPOSITE:'#38dfba'};
 let displayVolumeStrengthRows=[];
 let h1ScoreLineState={points:[],preview:[],timeline:[],previewMeta:null};
-let h1CandleMap=new Map(),h1H4CandleMap=new Map(),abaBandFrame=0;
+let h1CandleMap=new Map(),h1H4CandleMap=new Map(),h1ReadoutMap=new Map(),abaBandFrame=0;
 let h1H4StripFrame=0,h1ScoreLayer=null;
 let geometryOiRevision=0;
 let h1CacheAttempt='',h1CacheArchive=null,h1HistoryKnown=false,h1HistoryRevision=null,studyColorInput=null;
@@ -339,7 +339,7 @@ function resetStudies(){
   daoV2Cache.clear();daoV2Layer?.setData({points:[],last:null},false);daoV2Stats?.setContext(null);
   studyKey='';studyResultKey='';statsMap=new Map();++statsRequest;h1CacheAttempt='';h1CacheArchive=null;studyColorInput=null;$('chart').dataset.h1ColorCache='empty';
 
-  pivotZoneState={ready:false,reason:'history',support:null,resistance:null};h1CandleMap=new Map();h1H4CandleMap=new Map();
+  pivotZoneState={ready:false,reason:'history',support:null,resistance:null};h1CandleMap=new Map();h1H4CandleMap=new Map();h1ReadoutMap=new Map();
 }
 function colorStorage(){try{return globalThis.localStorage;}catch{return null;}}
 function recordH1ColorPaint(){if(h1CandleMap.size||h1H4CandleMap.size)requestAnimationFrame(()=>{$('chart').dataset.firstH1ColorPaintMs??=String(Math.round(performance.now()));});}
@@ -357,21 +357,21 @@ function restoreH1Colors(data){
 }
 function ensureStudiesWorker(){
   if(!studiesWorker){
-    studiesWorker=new Worker(new URL('./studies-worker.mjs?v=20261205-trim1',import.meta.url),{type:'module'});
+    studiesWorker=new Worker(new URL('./studies-worker.mjs?v=20261231-h1-label1',import.meta.url),{type:'module'});
     studiesWorker.onmessage=({data})=>{
       if(data.type==='history-ready'){
         h1HistoryKnown=true;h1HistoryRevision=archiveColorRevision(data.archive);
-        if(h1CacheArchive!==null&&h1CacheArchive!==h1HistoryRevision){h1CacheArchive=null;h1CandleMap=new Map();h1H4CandleMap=new Map();$('chart').dataset.h1ColorCache='rejected';updateH1TrendAgeReadout();scheduleH1H4Strip();if(cache)render(false);}
+        if(h1CacheArchive!==null&&h1CacheArchive!==h1HistoryRevision){h1CacheArchive=null;h1CandleMap=new Map();h1H4CandleMap=new Map();h1ReadoutMap=new Map();$('chart').dataset.h1ColorCache='rejected';updateH1TrendAgeReadout();scheduleH1H4Strip();if(cache)render(false);}
         return;
       }
       if(data.key!==studyKey)return;
       if(data.partial==='h1'){
-        h1CacheArchive=null;h1CandleMap=new Map((data.result?.h1CandleColors??[]).map(state=>[state.t,state]));h1H4CandleMap=new Map((data.result?.h1H4CandleColors??[]).map(state=>[state.t,state]));$('chart').dataset.h1ColorCache='fresh';
+        h1CacheArchive=null;h1CandleMap=new Map((data.result?.h1CandleColors??[]).map(state=>[state.t,state]));h1H4CandleMap=new Map((data.result?.h1H4CandleColors??[]).map(state=>[state.t,state]));h1ReadoutMap=new Map((data.result?.h1ReadoutColors??[]).map(state=>[state.t,state]));$('chart').dataset.h1ColorCache='fresh';
         if(studyColorInput?.key===data.key)saveH1ColorCache(colorStorage(),studyColorInput.raw,{sourceKey:studyColorInput.sourceKey,archiveRevision:archiveColorRevision(data.archive),h1:data.result?.h1CandleColors??[],strip:data.result?.h1H4CandleColors??[]});
         updateH1TrendAgeReadout();scheduleH1H4Strip();if($('candle-h1-box-color')?.checked||usesH1WlrStyle()||$('h1-score-line-toggle')?.checked)render(false);recordH1ColorPaint();return;
       }
       if(data.error){$('chart').dataset.studyStatus='error';$('chart').dataset.studyError=data.error;studyKey='';return;}
-      h1CacheArchive=null;const r=data.result;pivotZoneState=r.pivot;h1CandleMap=new Map((r.h1CandleColors??[]).map(state=>[state.t,state]));h1H4CandleMap=new Map((r.h1H4CandleColors??[]).map(state=>[state.t,state]));
+      h1CacheArchive=null;const r=data.result;pivotZoneState=r.pivot;h1CandleMap=new Map((r.h1CandleColors??[]).map(state=>[state.t,state]));h1H4CandleMap=new Map((r.h1H4CandleColors??[]).map(state=>[state.t,state]));h1ReadoutMap=new Map((r.h1ReadoutColors??[]).map(state=>[state.t,state]));
       $('chart').dataset.h1ColorCache='fresh';studyResultKey=data.key;
       $('chart').dataset.studyStatus='ready';$('chart').dataset.studyComputeMs=String(Math.round(data.computeMs));
       updateH1TrendAgeReadout();updatePivotZones();scheduleAbaBandColors();if($('candle-h1-box-color')?.checked||usesH1WlrStyle()||$('h1-score-line-toggle')?.checked)render(false);
@@ -386,7 +386,7 @@ function requestStudies(){
   const options={geometry:false,channels:false};
   const sourceKey=h1BodyColorSourceKey(cache);
   const useH1Smooth=Boolean(usesH1WlrStyle());
-  const key=`${symbol}|${interval}|${$('days').value}|${closed[0]?.t}|${closed.at(-1)?.t}|${closed.length}|trimmed|${sourceKey??''}|ageH1:${Number(useH1Smooth)}:${geometryOiRevision}`;
+  const key=`${symbol}|${interval}|${$('days').value}|${closed[0]?.t}|${closed.at(-1)?.t}|${closed.length}|trimmed|${sourceKey??''}|ageH1:${Number(useH1Smooth)}:${geometryOiRevision}|h1label:${symbol==='SPYUSDT'&&interval==='1h'?Math.floor(cache.serverTime/STEPS['15m']):''}`;
   if(key===studyKey)return;studyKey=key;
   ensureStudiesWorker();
   studyColorInput={key,raw:cache,sourceKey};
@@ -758,7 +758,8 @@ function positionH1Status(){
  row.dataset.anchorMode='live-candle-bottom';
 }
 function currentH1TrendAge(){
-  const blocks=new Map();for(const state of h1CandleMap.values()){if(!Number.isFinite(state.blockStart))continue;const old=blocks.get(state.blockStart);if(!old||state.t>old.t)blocks.set(state.blockStart,state);}
+  const source=$('interval').value==='1h'?h1ReadoutMap:h1CandleMap;
+  const blocks=new Map();for(const state of source.values()){if(!Number.isFinite(state.blockStart))continue;const old=blocks.get(state.blockStart);if(!old||state.t>old.t)blocks.set(state.blockStart,state);}
   let direction=0,ageH1=0,dayKey=null,latest=null;
   for(const state of [...blocks.values()].sort((a,b)=>a.blockStart-b.blockStart)){
     if(dayKey!==state.dayKey){dayKey=state.dayKey;direction=0;ageH1=0;}
@@ -767,7 +768,9 @@ function currentH1TrendAge(){
     else{direction=state.direction;ageH1=1;}
     latest={...state,ageH1};
   }
-  return latest;
+  // At the beginning of a new hour keep the last completed H1 until the first M15 closes; do not display an old archive as current.
+  const now=Date.now()+serverOffsetMs,hour=Math.floor(now/STEPS['1h'])*STEPS['1h'];
+  return latest&&latest.blockStart>=hour-STEPS['1h']&&latest.blockStart<=hour?latest:null;
 }
 function updateH1TrendAgeReadout(){
   let row=$('h1-cvd-status-row');
@@ -782,14 +785,16 @@ function updateH1TrendAgeReadout(){
   }
   const visible=$('symbol').value==='SPYUSDT'&&['15m','1h'].includes($('interval').value);row.hidden=!visible;if(!visible)return;
   const state=currentH1TrendAge(),direction=state?.direction??0,word=direction>0?'↑':direction<0?'↓':'WAIT';
-  $('h1-trend-age-text').hidden=!usesH1WlrStyle();
+  $('h1-trend-age-text').hidden=false;
   $('h1-trend-age-text').textContent=state?`${word} ${state.ageH1} H1`:'H1 · WAIT';
-  node.className=usesH1WlrStyle()?(direction>0?'up':direction<0?'down':'wait'):'wait';
-  node.title=$('h1-trend-age-text').textContent+'. Hộp H1 đếm các hộp H1 liên tiếp cùng màu với nến: xanh ↑, đỏ ↓, xám WAIT. Đổi màu hoặc sang ngày New York mới sẽ đặt lại tuổi. XEM TRƯỚC gồm hộp H1 đang hình thành và có thể đổi màu. Đồng hồ là thời gian đến hết giờ H1 hiện tại, không xác nhận dữ liệu LIVE.';
+  node.className=direction>0?'up':direction<0?'down':'wait';
+  node.dataset.h1Direction=String(direction);node.dataset.h1State=state?(state.preview?'preview':'closed'):'waiting';
+  $('h1-trend-age-text').style.color=state?(direction>0?'#69efc0':direction<0?'#ff93a9':'#c6d1df'):'#c6d1df';
+  node.title=$('h1-trend-age-text').textContent+'. Hộp H1 đếm các hộp H1 liên tiếp cùng màu với nến: xanh ↑, đỏ ↓, xám WAIT. Đổi màu hoặc sang ngày New York mới sẽ đặt lại tuổi. Màu H1 lấy từ các nến M15, không phải hộp H4. XEM TRƯỚC gồm hộp H1 đang hình thành và có thể đổi màu. Đồng hồ là thời gian đến hết giờ H1 hiện tại, không xác nhận dữ liệu LIVE.';
   updateCrossSpyVReadout();void refreshCrossSpyV();updateH1CandleCountdown();scheduleH1Status();
 }
 function updateH1CandleCountdown(){
-  const node=$('h1-candle-countdown'),frame=otherSpyFrame(),show=!!frame;
+  const node=$('h1-candle-countdown'),frame='1h',show=!!otherSpyFrame();
   if(!node)return;node.hidden=!show;if(!show)return;
   const step=STEPS[frame],serverNow=Date.now()+serverOffsetMs,remaining=Math.max(0,(Math.floor(serverNow/step)+1)*step-serverNow),seconds=Math.ceil(remaining/1000),minutes=Math.floor(seconds/60),rest=seconds%60;
   const label=`${frame==='1h'?'H1':'M15'} ${String(minutes).padStart(2,'0')}:${String(rest).padStart(2,'0')}`;
