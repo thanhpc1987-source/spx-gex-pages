@@ -44,16 +44,33 @@ function massPoints(profile,mapping){
   });
   return pts.length?pts:null;
 }
-export function buildMomentumSnapshot(pair,maps,dark,observedAt=Date.now()){
+// Construct a reference only from the actual displayed spectra. Mixed GEX sessions
+// are never combined. Dark Pool may be older for reference, but never for live.
+export function inspectMomentumSources(pair,maps,dark,observedAt=Date.now()){
   const spx=pair?.spx0dte,spy=pair?.spy0dte,dp=cleanDark(dark);
-  const leftAt=Date.parse(spx?.snapshotAt),rightAt=Date.parse(spy?.snapshotAt),{day,minute}=ny(observedAt);
-  if(minute<570||minute>=closeMinute(day)||!dp||dp.date!==priorSession(day)||!finite(leftAt)||!finite(rightAt)||leftAt>observedAt||rightAt>observedAt||dp.fetchedAt>observedAt||
-     ny(leftAt).day!==day||ny(rightAt).day!==day||!isUsMarketTradingDay(day)||observedAt-leftAt>MAX_GEX_AGE||observedAt-rightAt>MAX_GEX_AGE)return null;
+  if(!spx||!spy||!dp)return {reason:'missing',missing:[!spx&&'SPX',!spy&&'SPY',!dp&&'DP'].filter(Boolean)};
+  const leftAt=Date.parse(spx.snapshotAt),rightAt=Date.parse(spy.snapshotAt),{day,minute}=ny(observedAt);
+  if(!finite(leftAt)||!finite(rightAt)||leftAt>observedAt||rightAt>observedAt||dp.fetchedAt>observedAt||dp.date>day)return {reason:'time'};
+  const sourceDay=ny(leftAt).day;
+  if(sourceDay!==ny(rightAt).day)return {reason:'mixed',leftAt,rightAt,dpDate:dp.date};
   const a=massPoints(spx,maps?.SPX),b=massPoints(spy,maps?.SPY);
-  if(!a||!b)return null;
+  if(!a||!b)return {reason:'mapping',leftAt,rightAt,dpDate:dp.date};
   const bin=dp.bins.map(v=>({p:v.price,lo:v.low,hi:v.high,m:v.volume,sign:1}));
-  return {version:1,day,observedAt,leftAt,rightAt,dpDate:dp.date,dpAt:dp.fetchedAt,
+  const snapshot={version:1,day:sourceDay,observedAt,leftAt,rightAt,dpDate:dp.date,dpAt:dp.fetchedAt,
     id:[leftAt,rightAt,dp.date,dp.fetchedAt].join('|'),spx:a,spy:b,dp:bin};
+  const live=isUsMarketTradingDay(day)&&minute>=570&&minute<closeMinute(day)&&sourceDay===day&&dp.date===priorSession(day)&&
+     observedAt-leftAt<=MAX_GEX_AGE&&observedAt-rightAt<=MAX_GEX_AGE;
+  const reason=live?'live':sourceDay!==day?'session':dp.date!==priorSession(day)?'dp-date':minute<570||minute>=closeMinute(day)||!isUsMarketTradingDay(day)?'outside':'age';
+  return {reason,snapshot,leftAt,rightAt,dpDate:dp.date};
+}
+export function buildMomentumSnapshot(pair,maps,dark,observedAt=Date.now()){
+  const r=inspectMomentumSources(pair,maps,dark,observedAt);
+  return r.reason==='live'?r.snapshot:null;
+}
+// Only for a clearly marked, non-historical reference readout.
+export function referenceMomentum(pair,maps,dark,price,now=Date.now()){
+  const input=inspectMomentumSources(pair,maps,dark,now);
+  return {...input,result:input.snapshot&&positive(price)?scoreFor(input.snapshot,price,.004):null};
 }
 export function validMomentum(s){
   return s?.version===1&&typeof s.id==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(s.day??'')&&finite(s.observedAt)&&finite(s.leftAt)&&finite(s.rightAt)&&finite(s.dpAt)&&s.dpDate===priorSession(s.day)&&ny(s.observedAt).day===s.day&&[s.spx,s.spy,s.dp].every(rows=>Array.isArray(rows)&&rows.length>0&&rows.length<=2000&&rows.every(r=>positive(r.p)&&positive(r.m)&&[1,-1].includes(r.sign)));
@@ -77,7 +94,9 @@ function pressure(rows,price,bandwidth){
     abs+=w;if(z.sign<0){neg+=w;continue;}
     weight+=w;numerator+=w*Math.tanh(d/soft);
   }
-  return {score:weight>=.02?100*numerator/weight:null,negative:abs>.02?neg/abs:null};
+  // Data are present, but no appreciable nearby positive attraction is neutral,
+  // not a missing source. Expose the weak component separately.
+  return {score:weight>=.02?100*numerator/weight:0,negative:abs>.02?neg/abs:null,weak:weight<.02};
 }
 export function momentumScore(snapshot,price,asOf,bandwidth=.004){
   if(!validMomentum(snapshot)||!positive(price)||!finite(asOf)||asOf<snapshot.observedAt||ny(asOf).day!==snapshot.day||
@@ -86,8 +105,8 @@ export function momentumScore(snapshot,price,asOf,bandwidth=.004){
 }
 function scoreFor(snapshot,price,bandwidth){
   const a=pressure(snapshot.spx,price,bandwidth),b=pressure(snapshot.spy,price,bandwidth),d=pressure(snapshot.dp,price,bandwidth);
-  if([a.score,b.score,d.score].some(x=>x===null))return {score:null,spx:a.score,spy:b.score,dp:d.score,negative:null};
-  return {score:.4*a.score+.4*b.score+.2*d.score,spx:a.score,spy:b.score,dp:d.score,negative:(a.negative+b.negative)/2};
+  const ratios=[a.negative,b.negative].filter(finite);
+  return {score:.4*a.score+.4*b.score+.2*d.score,spx:a.score,spy:b.score,dp:d.score,negative:ratios.length?ratios.reduce((n,x)=>n+x,0)/ratios.length:null,weak:[a.weak&&'SPX',b.weak&&'SPY',d.weak&&'DP'].filter(Boolean)};
 }
 export function momentumSeries(history,bars,step,now){
   const archive=mergeMomentum(history,null),byDay=new Map();

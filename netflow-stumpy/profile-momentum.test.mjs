@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {priorSession,darkPlan,parseDark,cleanDark,momentumLayout,buildMomentumSnapshot,momentumScore,momentumSeries,mergeMomentum} from './profile-momentum-core.mjs';
+import {priorSession,darkPlan,parseDark,cleanDark,momentumLayout,buildMomentumSnapshot,momentumScore,momentumSeries,mergeMomentum,referenceMomentum} from './profile-momentum-core.mjs';
 import {drawDarkProfile,mountMomentum} from './profile-momentum-ui.mjs';
 const now=Date.parse('2026-12-30T15:01:00Z'),day='2026-12-30',source='2026-12-29';
 const dpBody={data:{columns:['price','low','high','notional_usd'],rows:[[735,734,736,30],[740,739,741,100]]},meta:{symbol:'SPY',from:'2026-12-22',to:source}};
@@ -36,12 +36,29 @@ test('DP + normalized SPX + SPY pressure, signs and timestamps are causal',()=>{
   assert.equal(buildMomentumSnapshot({...pair,spy0dte:{...pair.spy0dte,snapshotAt:'2026-12-29T21:00:00Z'}},maps,d,now),null);
   assert.equal(buildMomentumSnapshot(pair,maps,d,Date.parse(day+'T13:00:00Z')),null);
   const neg=buildMomentumSnapshot({...pair,spx0dte:{...pair.spx0dte,rows:[{strike:7400,net:-100}]}},maps,d,now);
-  assert.equal(momentumScore(neg,737,now).score,null);
+  assert.equal(momentumScore(neg,737,now).spx,0);assert.ok(momentumScore(neg,737,now).weak.includes('SPX'));
   assert.equal(mergeMomentum([s,{...s,observedAt:now+1000}],null).length,1);
   const bars=[{t:now-16*60000,c:737},{t:now-60000,c:737},{t:now+14*60000,c:742}];
   const out=momentumSeries([s],bars,15*60000,now+15*60000);
   assert.equal(out.score.find(v=>v.time===bars[0].t/1000)?.value,undefined);
   assert.equal(out.score.find(v=>v.time===bars[1].t/1000)?.value,r.score);assert.ok(out.score.find(v=>v.time===bars[2].t/1000).value<0);
+});
+test('reference works outside RTH and on stale or stored profiles without allowing historical capture',()=>{
+  const late=now+8*3600000;
+  const next=now+24*3600000;
+  const staleDP={...d,date:'2026-12-28'};
+  for(const t of [now+31*60000,late,next]){
+    const ref=referenceMomentum(pair,maps,d,737,t);
+    assert.ok(ref.result.score>20);assert.notEqual(ref.reason,'live');
+    assert.equal(buildMomentumSnapshot(pair,maps,d,t),null);
+  }
+  const ref=referenceMomentum(pair,maps,staleDP,737,now);
+  assert.ok(ref.result.score>20);assert.equal(ref.reason,'dp-date');
+  assert.equal(buildMomentumSnapshot(pair,maps,staleDP,now),null);
+  assert.deepEqual(referenceMomentum(pair,maps,null,737,now).missing,['DP']);
+  assert.equal(referenceMomentum({...pair,spy0dte:{...pair.spy0dte,snapshotAt:'2026-12-29T21:00:00Z'}},maps,d,737,now).reason,'mixed');
+  assert.equal(referenceMomentum(pair,maps,d,NaN,now).result,null);
+  assert.equal(referenceMomentum(pair,maps,d,737,now-120000).reason,'time');
 });
 test('dark pool profile draws true vertical price bins and shades previous-session source',()=>{
   const labels=[],fills=[],ctx={fillStyle:'',save(){},restore(){},beginPath(){},rect(){},clip(){},fillText(text,x,y,w){labels.push(text)},fillRect(x,y,w,h){fills.push({x,y,w,h,color:this.fillStyle})}};
@@ -74,6 +91,14 @@ test('pane mounts, saves actual observations, shows score and removes without di
     assert.equal(panes.length,4);assert.equal(db.length,1);assert.match(settings.afterNode.textContent,/ĐL \+/);
     assert.ok(panes[3].series[0].data.some(v=>v.value>20));
     layer.receive(pair,maps,d,true);await new Promise(r=>setTimeout(r,20));assert.match(settings.afterNode.textContent,/BẢN LƯU/);assert.equal(db.length,1);
+    Date.now=()=>now+8*3600000;state.bars.push({t:now+8*3600000-60000,c:738});
+    layer.receive(pair,maps,d,false);await new Promise(r=>setTimeout(r,20));
+    assert.match(settings.afterNode.textContent,/THAM CHIẾU/);assert.equal(db.length,1);
+    assert.equal(panes[3].series[4].data.length,1);
+    assert.equal(panes[3].series[4].data[0].color,'#e7b35a');
+    assert.equal(panes[3].series[0].data.at(-1).value,undefined);
+    layer.receive(pair,maps,null,false);await new Promise(r=>setTimeout(r,20));
+    assert.match(settings.afterNode.textContent,/THIẾU DP/);assert.equal(panes[3].series[4].data.length,0);
     const toggle=settings.querySelector().children[0].querySelector();toggle.checked=false;toggle.events.change();
     await new Promise(r=>setTimeout(r,20));assert.equal(panes.length,3);
   }finally{Date.now=realNow;for(const [k,v] of Object.entries(prior)){if(v===undefined)delete globalThis[k];else globalThis[k]=v;}}
