@@ -7,10 +7,12 @@ import {gexPotentialCurve} from './gex-potential.mjs?v=20261130-gex-auto8';
 import {SpectrumPrimitive} from './spectrum-primitive.mjs?v=20261104-oi-smooth1';
 import {gexAccelerationZones} from './gex-acceleration-zones.mjs?v=20261216-rth-zones2';
 import {RthGexLabels} from './gex-rth-labels.mjs?v=20261220-gex-axis-block1';
-import {mountGex0dteCompare,profileStore} from './gex-0dte-compare-pair.mjs?v=20261231-dp-momentum1';
+import {mountGex0dteCompare,profileStore} from './gex-0dte-compare-pair.mjs?v=20261231-hedge1';
 import {momentumLayout} from './profile-momentum-core.mjs?v=20261231-dp-momentum2';
 import {mountMomentum,drawDarkProfile} from './profile-momentum-ui.mjs?v=20261231-spx-nf1';
 import {pairedGexMappings,pairedGexZones} from './gex-dex-zones-pair.mjs?v=20261220-gex-dual-axis1';
+import {HEDGE_MODES,modeName,hedgeSpectrum,hedgeSummary,drawHedge} from './gex-hedge-pressure.mjs?v=20261231-hedge1';
+const HEDGE_MODE_KEY='netflow:gex:profile-mode:v1';
 const VISIBLE_KEY='netflow:gex:visible:v1';
 const DOTS_KEY='netflow:gex:dots:v1';
 const LINE_KEY='netflow:gex:paired-potential-line:v1';
@@ -48,6 +50,15 @@ export function mountGex({chart,price,context,chartSetup=null}){
     lineToggle.checked=savedLine!==null&&savedLine!==undefined?savedLine==='true':setup?.gex?.pairedPotentialLinesEnabled??true;
   }catch{}
   const savedGex=chartSetup?.gex?.version>=11?chartSetup.gex:null;
+  const modeLabel=document.createElement('label');modeLabel.textContent='Chế độ phổ 0DTE';
+  const modeSelect=document.createElement('select');modeSelect.id='gex-profile-mode';modeSelect.setAttribute('aria-label','Chế độ phổ 0DTE');
+  for(const [value,label] of [['hedge','Hedge Pressure · biến động nến'],['sensitivity','Gamma Sensitivity · ±0,1%'],['gex','GEX gốc']]){const option=document.createElement('option');option.value=value;option.textContent=label;modeSelect.append(option);}
+  let preferred=savedGex?.profileMode??'hedge';
+  try{preferred=localStorage.getItem(HEDGE_MODE_KEY)??preferred;}catch{}
+  modeSelect.value=HEDGE_MODES.includes(preferred)?preferred:'hedge';
+  modeLabel.append(modeSelect);const hedgeHelp=document.createElement('small');hedgeHelp.id='gex-hedge-help';
+  const hedgeReadout=document.createElement('small');hedgeReadout.id='gex-hedge-status';hedgeReadout.setAttribute('role','status');hedgeReadout.style.whiteSpace='pre-line';
+  settings.querySelector('.gex-panel').prepend(modeLabel,hedgeHelp,hedgeReadout);
   const darkToggle=document.getElementById('gex-dark-pool-toggle');
   darkToggle.checked=typeof savedGex?.darkPoolEnabled==='boolean'?savedGex.darkPoolEnabled:true;
   if(typeof savedGex?.darkPoolEnabled!=='boolean')try{darkToggle.checked=localStorage.getItem(DP_VISIBLE_KEY)!=='false';}catch{}
@@ -78,7 +89,7 @@ export function mountGex({chart,price,context,chartSetup=null}){
     });
   }
   function dynamic(state,snapshot){
-    if(!dotsToggle.checked||!lineToggle.checked||state.symbol!=='SPYUSDT')return null;
+    if(modeSelect.value!=='gex'||!dotsToggle.checked||!lineToggle.checked||state.symbol!=='SPYUSDT')return null;
     const time=state.now??Date.now(),bar=state.bars?.at(-1);
     if(!bar||!Number.isFinite(bar.c)||!Number.isFinite(state.step))return null;
     const key=snapshot?.profile?.label??snapshot?.symbol??'GEX',prior=dynamicState.get(key),previousStrike=prior?.revision===snapshot?.revision?prior.previousStrike:null;
@@ -87,11 +98,11 @@ export function mountGex({chart,price,context,chartSetup=null}){
   }
   async function refreshDots(){
     const state=context(),time=state.now??Date.now();
-    if(document.hidden||(!toggle.checked&&!leftToggle.checked)||!lineToggle.checked||!dotsToggle.checked||state.symbol!=='SPYUSDT'||state.live===false||!isGexRth(time)||dotFeedBusy||Date.now()<nextDotCheck)return;
+    if(modeSelect.value!=='gex'||document.hidden||(!toggle.checked&&!leftToggle.checked)||!lineToggle.checked||!dotsToggle.checked||state.symbol!=='SPYUSDT'||state.live===false||!isGexRth(time)||dotFeedBusy||Date.now()<nextDotCheck)return;
     dotFeedBusy=true;nextDotCheck=Date.now()+30000;
     try{m5Rows=await getM5();primitive.redraw();}finally{dotFeedBusy=false;}
   }
-  let zeroDtePair=null,zeroDteRange=5,profileFreshness={},darkPool=null;
+  let zeroDtePair=null,zeroDteRange=5,profileFreshness={},darkPool=null,pairHeld=false,hedgeData={left:null,right:null};
   let mappings=pairedGexMappings(null);
   function overlayGex(series,rangePct,label){
     if(!series)return null;
@@ -100,6 +111,17 @@ export function mountGex({chart,price,context,chartSetup=null}){
     const peak=Math.max(1,...rows.map(row=>Math.abs(row.net)));
     const potential=series.greek==='delta_flow'?null:gexPotentialCurve(series.rows,series.sourceSpot,{rangePct:7});
     return {mapping:mappings[series.symbol],snapshotAt:series.snapshotAt,symbol:series.symbol,revision:series.snapshotAt+':'+series.rows.length,profile:{label,bins:rows.map(row=>({strike:row.strike,force:10*Math.abs(row.net)/peak,sign:Math.sign(row.net)})),potential}};
+  }
+  function syncHedge(){
+    const mode=modeSelect.value,state=context(),now=state.now??Date.now(),isGex=mode==='gex';
+    hedgeHelp.textContent=isGex?'Phổ GEX gốc: độ dài thanh chuẩn hóa riêng SPX và SPY; dấu gamma không phải hướng lệnh.': mode==='hedge'?'H = −GEX × % biến động thân nến SPYUSDT (proxy cho SPX/SPY). Xanh = mua, đỏ = bán; chỉ dùng nến RTH cùng ngày nguồn. Bản cũ chỉ tham chiếu.':'Mỗi strike: H↑ = −0,1 × GEX; H↓ = +0,1 × GEX. Trái là giá giảm 0,1%, phải là giá tăng 0,1%. Xanh mua, đỏ bán; viền vàng đánh dấu strike có |H| cao nhất trong phạm vi chọn. Xấp xỉ tuyến tính tại snapshot, không tái tính gamma.';
+    hedgeReadout.hidden=isGex;
+    if(isGex){hedgeData={left:null,right:null};hedgeReadout.textContent='';return;}
+    const mapped=(series)=>hedgeSpectrum(series,mappings[series?.symbol],state,zeroDteRange,mode,pairHeld,now);
+    hedgeData={left:leftToggle.checked?mapped(zeroDtePair?.spx0dte):null,right:toggle.checked?mapped(zeroDtePair?.spy0dte):null};
+    const status=[leftToggle.checked?'SPX: '+(hedgeData.left?hedgeSummary(hedgeData.left):'CHỜ GEX'):null,toggle.checked?'SPY: '+(hedgeData.right?hedgeSummary(hedgeData.right):'CHỜ GEX'):null].filter(Boolean).join('\n');
+    const readout=status+'\nƯớc tính độ nhạy phòng hộ, không phải lệnh dealer thực tế. USD danh nghĩa; SPX/SPY chuẩn hóa độ dài riêng, không cộng hai nguồn.';
+    if(hedgeReadout.textContent!==readout)hedgeReadout.textContent=readout;
   }
   const fields=new Map();
   function paintField(scope,state,layout,series,toY){
@@ -134,6 +156,15 @@ export function mountGex({chart,price,context,chartSetup=null}){
     const layouts=momentumLayout(scope.mediaSize.width,anchor,darkToggle.checked&&Boolean(darkPool));
     const priceToY=v=>price.priceToCoordinate(v),lineProfile=lineToggle.checked;
     const left=leftToggle.checked?overlayGex(zeroDtePair?.spx0dte,zeroDteRange,'SPX GEX 0DTE'):null;
+    if(modeSelect.value!=='gex'){
+      for(const [key,enabled] of [['left',leftToggle.checked],['right',toggle.checked]])if(enabled){
+        const data=hedgeData[key];
+        if(data)drawHedge({...scope,layout:layouts[key],data,priceToY});
+        else{const {x,half,font}=layouts[key],ctx=scope.context;ctx.save();ctx.fillStyle='#ffb45b';ctx.font=font+'px system-ui';ctx.textAlign='center';ctx.fillText((key==='left'?'SPX':'SPY')+' · CHỜ GEX',x,font+5,half*2);ctx.restore();}
+      }
+      if(darkToggle.checked&&darkPool)drawDarkProfile(scope,layouts.dark,darkPool,priceToY,Date.now());
+      return;
+    }
     if(left)drawGex({...scope,layout:layouts.left,updateStatus:profileFreshness.left,profile:left.profile,mapping:left.mapping,anchor,priceToY,lineProfile:lineToggle.checked,markers:dynamic(state,left)});
     const marks=right?dynamic(state,right):null;
     if(right)drawGex({...scope,layout:layouts.right,updateStatus:profileFreshness.right,profile:right.profile,mapping:right.mapping,anchor,priceToY,lineProfile,markers:marks});
@@ -182,8 +213,12 @@ export function mountGex({chart,price,context,chartSetup=null}){
   function update({refresh=true}={}){
     syncSupportResistance();
     syncAccelerationLines();
-    dotsToggle.disabled=!lineToggle.checked;
-    if(!lineToggle.checked)dotStatus.textContent='Bật đường nét liền để xem chấm động';
+    syncHedge();
+    const hedgeMode=modeSelect.value!=='gex';
+    for(const node of [lineToggle,dotsToggle,dashed,wells])node.disabled=hedgeMode;
+    dotsToggle.disabled=hedgeMode||!lineToggle.checked;
+    if(hedgeMode)dotStatus.textContent='Line thế năng, chấm động và vùng hút chỉ vẽ trong GEX gốc; HT/KC vẫn lấy GEX gốc.';
+    else if(!lineToggle.checked)dotStatus.textContent='Bật đường nét liền để xem chấm động';
     else if(!dotsToggle.checked)dotStatus.textContent='Chấm động đang tắt';
     
     if(refresh)void refreshDots();panelToggle.checked=toggle.checked;
@@ -195,7 +230,7 @@ export function mountGex({chart,price,context,chartSetup=null}){
     const enabled=leftToggle.checked||toggle.checked||darkToggle.checked;
     const late=Boolean((leftToggle.checked&&profileFreshness.left?.late)||(toggle.checked&&profileFreshness.right?.late));
     summary.toggleAttribute('data-late',late);
-    summary.textContent='Phổ 0DTE · '+(late?'TRỄ LỊCH':enabled?'BẬT':'TẮT');
+    summary.textContent=(modeSelect.value==='gex'?'Phổ GEX':modeSelect.value==='hedge'?'Hedge Pressure':'Gamma Sens ±0,1%')+' · '+(late?'TRỄ LỊCH':enabled?'BẬT':'TẮT');
   }
   function persistVisibility(){
     try{localStorage.setItem('netflow:gex:spx0dte-visible:v1',String(leftToggle.checked));globalThis.localStorage.setItem(VISIBLE_KEY,String(toggle.checked));globalThis.localStorage.setItem(LINE_KEY,String(lineToggle.checked));globalThis.localStorage.setItem(DOTS_KEY,String(dotsToggle.checked));}catch{throw Error('Không lưu được lựa chọn hiển thị GEX.');}
@@ -205,8 +240,9 @@ export function mountGex({chart,price,context,chartSetup=null}){
   async function saveSetup(){
     const panel=await profilePanel;
     if(!panel)throw Error('Bảng Phổ 0DTE chưa sẵn sàng.');
-    return {version:12,darkPoolEnabled:darkToggle.checked,momentumEnabled:momentum.enabled(),source:'TRADYTICS',symbol:'SPX',group:'spx0dte+spy0dte',spx0dteGexEnabled:leftToggle.checked,enabled:toggle.checked,dexEnabled:false,dexLineEnabled:false,lineEnabled:lineToggle.checked,pairedPotentialLinesEnabled:lineToggle.checked,dashed:dashed.checked,wells:wells.checked,dotsEnabled:dotsToggle.checked,rthZonesEnabled:rthZonesToggle.checked,srZonesEnabled:srZonesToggle.checked,panelOpen:settings.open,profile:panel.captureSetup()};
+    return {version:13,profileMode:modeSelect.value,darkPoolEnabled:darkToggle.checked,momentumEnabled:momentum.enabled(),source:'TRADYTICS',symbol:'SPX',group:'spx0dte+spy0dte',spx0dteGexEnabled:leftToggle.checked,enabled:toggle.checked,dexEnabled:false,dexLineEnabled:false,lineEnabled:lineToggle.checked,pairedPotentialLinesEnabled:lineToggle.checked,dashed:dashed.checked,wells:wells.checked,dotsEnabled:dotsToggle.checked,rthZonesEnabled:rthZonesToggle.checked,srZonesEnabled:srZonesToggle.checked,panelOpen:settings.open,profile:panel.captureSetup()};
   }
+  modeSelect.addEventListener('change',()=>{try{localStorage.setItem(HEDGE_MODE_KEY,modeSelect.value);}catch{}update({refresh:false});});
   darkToggle.addEventListener('change',()=>{try{localStorage.setItem(DP_VISIBLE_KEY,String(darkToggle.checked));}catch{}update({refresh:false});});
   leftToggle.addEventListener('change',()=>{update({refresh:false});try{persistVisibility();}catch{}});
   toggle.addEventListener('change',()=>{update({refresh:false});try{persistVisibility();}catch{}});
@@ -226,9 +262,9 @@ export function mountGex({chart,price,context,chartSetup=null}){
     const detail=event.detail;if(!detail?.pair)return;
     fields.clear();
     zeroDtePair=detail.pair;zeroDteRange=[0,1,2,5].includes(Number(detail.rangePct))?Number(detail.rangePct):5;
-    mappings=pairedGexMappings(zeroDtePair);darkPool=detail.darkPool??null;
+    mappings=pairedGexMappings(zeroDtePair);darkPool=detail.darkPool??null;pairHeld=Boolean(detail.held);
     momentum.receive(zeroDtePair,mappings,darkPool,detail.held);
-    syncSupportResistance();syncAccelerationLines();primitive.redraw();
+    syncSupportResistance();syncAccelerationLines();syncHedge();syncProfileSummary();primitive.redraw();
   });
   if(savedGex){
     publishZoneToggle('sr',srZonesToggle.checked);
@@ -239,7 +275,7 @@ export function mountGex({chart,price,context,chartSetup=null}){
     restoreVisibility:!savedGex,
     onFreshness(freshness) {
       profileFreshness=freshness;
-      syncProfileSummary();primitive.redraw();
+      syncProfileSummary();syncHedge();primitive.redraw();
     },
     enableProfiles({left, right}) {
       if (left) leftToggle.checked = true;
