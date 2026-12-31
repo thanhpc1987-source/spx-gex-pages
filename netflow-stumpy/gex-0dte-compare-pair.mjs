@@ -213,7 +213,14 @@ async function fetchGex(name, key, reference, onResponse, charge) {
   if (data?.next_cursor || body?.next_cursor || data?.rows?.next_cursor || (data?.view && data.view !== 'strikes')) {
     throw Error('Nguồn chưa có phổ ' + label + ' đầy đủ.');
   }
-  const rows = data?.rows?.rows ?? data?.rows ?? data?.strikes;
+  let rows = data?.rows?.rows ?? data?.rows ?? data?.strikes;
+  // A tabular transport may return arrays with explicit column order. Never
+  // interpret expiry/call as net gamma in that format.
+  const columns=data?.rows?.columns??data?.columns;
+  if(Array.isArray(columns)&&Array.isArray(rows)&&rows.some(Array.isArray)){
+    if(!columns.includes('strike')||!columns.includes('net'))throw Error('Thiếu cột strike/net của '+symbol);
+    rows=rows.map(row=>Array.isArray(row)?Object.fromEntries(columns.map((key,index)=>[key,row[index]])):row);
+  }
   return normalize({symbol:data?.symbol, greek:data?.greek ?? 'gamma', dte:data?.dte ?? 0,
     unit:data?.unit, spot:data?.spot, snapshotAt, rows}, name, reference);
 }
