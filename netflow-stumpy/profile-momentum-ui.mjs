@@ -24,11 +24,11 @@ export function drawDarkProfile(scope,layout,dark,priceToY,now){
 }
 export function mountMomentum({chart,context,settings,chartSetup,profileStore}){
   const control=document.createElement('label');control.className='gex-switch';
-  control.innerHTML='<input type="checkbox" id="gex-dp-momentum-toggle"> Pane động lượng GEX + Dark Pool';
+  control.innerHTML='<input type="checkbox" id="gex-dp-momentum-toggle"> Nhãn động lượng GEX + Dark Pool';
   settings.querySelector('.gex-panel').append(control);
   const toggle=control.querySelector('input'),status=document.createElement('small');
   status.setAttribute('role','status');settings.querySelector('.gex-panel').append(status);
-  const help=document.createElement('small');help.textContent='Cột tổng hợp = 40% SPX + 40% SPY + 20% DP; đường xanh dương SPX, vàng SPY, tím DP. Chỉ GEX dương và mật độ DP tạo lực hút; GEX âm không xác định hướng. Lịch sử từ lúc bắt đầu thu thập. Cột vàng cam ngoài phiên hoặc khi nguồn cũ là điểm tham chiếu tại giá cuối, không phải lịch sử hay tín hiệu mới.';settings.querySelector('.gex-panel').append(help);
+  const help=document.createElement('small');help.textContent='Điểm tổng hợp = 40% SPX + 40% SPY + 20% DP; xem chi tiết SPX, SPY và DP trong nhãn. Chỉ GEX dương và mật độ DP tạo lực hút; GEX âm không xác định hướng. Lịch sử từ lúc bắt đầu thu thập. Nhãn vàng cam ngoài phiên hoặc khi nguồn cũ là điểm tham chiếu tại giá cuối, không phải lịch sử hay tín hiệu mới.';settings.querySelector('.gex-panel').append(help);
   const badge=document.createElement('span');badge.id='gex-dp-momentum-score';
   badge.style.cssText='font-size:11px;color:#c7b6f8;font-weight:700;background:#172039;border:1px solid #615484;border-radius:5px;padding:4px 7px;white-space:nowrap';
   settings.after(badge);
@@ -38,29 +38,6 @@ export function mountMomentum({chart,context,settings,chartSetup,profileStore}){
   let history=[],ready=false,pair=null,maps=null,dark=null,held=false,series=null,revision=0,signature='',pending=false,writing=Promise.resolve();
   const L=globalThis.LightweightCharts;
   const setText=(node,s)=>{if(node.textContent!==s)node.textContent=s;};
-  function addPane(){
-    if(series||!L?.HistogramSeries||!L?.LineSeries)return;
-    const before=chart.panes(),factors=before.map(p=>p.getStretchFactor?.()??1),i=before.length;
-    const common={priceScaleId:'right',priceLineVisible:false,autoscaleInfoProvider:()=>({priceRange:{minValue:-100,maxValue:100}}),priceFormat:{type:'custom',minMove:1,formatter:x=>signed(x)}};
-    const score=chart.addSeries(L.HistogramSeries,{...common,title:'Động lượng',base:0,lastValueVisible:true},i);
-    const colors={spx:'#65afff',spy:'#f0be66',dp:'#bd91ff'},lines={};
-    for(const k of Object.keys(colors))lines[k]=chart.addSeries(L.LineSeries,{...common,title:k==='dp'?'DP':k.toUpperCase(),color:colors[k],lineWidth:1,lastValueVisible:false,crosshairMarkerVisible:false},i);
-    score.priceScale().applyOptions({autoScale:true,scaleMargins:{top:.08,bottom:.08}});
-    score.createPriceLine?.({price:0,color:'#8392ac',lineWidth:1,lineStyle:L.LineStyle?.Dashed??2,axisLabelVisible:false,title:''});
-    const ref=chart.addSeries(L.HistogramSeries,{...common,title:'Tham chiếu',base:0,color:'#e7b35a',lastValueVisible:false},i);
-    series={score,...lines,ref,index:i};
-    try{const panes=chart.panes(),saved=chartSetup?.paneHeightRatios;
-      if(Array.isArray(saved)&&saved.length===panes.length&&saved.every(x=>Number.isFinite(x)&&x>0))panes.forEach((p,j)=>p.setStretchFactor(saved[j]));
-      else{const total=factors.reduce((s,x)=>s+x,0)||1;panes.forEach((p,j)=>p.setStretchFactor(j<i?factors[j]/total*.82:.18));}
-    }catch{}
-    signature='';
-  }
-  function removePane(){
-    if(!series)return;const previous=series;series=null;
-    for(const k of ['score','spx','spy','dp','ref'])try{chart.removeSeries(previous[k]);}catch{}
-    try{if(chart.panes().length>previous.index&&chart.panes()[previous.index].getSeries().length===0)chart.removePane(previous.index);}catch{}
-    signature='';
-  }
   function capture(){
     if(!ready||held)return;
     const snapshot=buildMomentumSnapshot(pair,maps,dark,Date.now());
@@ -79,8 +56,7 @@ export function mountMomentum({chart,context,settings,chartSetup,profileStore}){
   function refresh(){
     const state=context(),now=Date.now(),last=state.bars?.at(-1);
     const visible=enabled&&state.symbol==='SPYUSDT';badge.hidden=!visible;badge.style.display=visible?'inline-flex':'none';
-    if(!visible){removePane();return;}
-    addPane();if(!series)return;
+    if(!visible)return;
     const source=referenceMomentum(pair,maps,dark,last?.c,now);
     const live=Boolean(state.live&&!held&&source.reason==='live');
     const result=source.result,value=result?.score,hasScore=Number.isFinite(value);
@@ -100,19 +76,9 @@ export function mountMomentum({chart,context,settings,chartSetup,profileStore}){
       source.reason==='mapping'?'Không có mức GEX hợp lệ gần giá.':source.reason==='time'?'Kiểm tra giờ nguồn.':'Chờ giá SPYUSDT.';
     setText(status,txt+' · '+detail+(sourceDetail?' · '+sourceDetail:'')+' · Ước tính sức kéo cấu trúc, không phải dòng tiền mua/bán hoặc xác suất.');
     badge.title=status.textContent;
-    const bars=state.bars??[];
-    const sig=[revision,bars.length,bars[0]?.t,last?.t,last?.c,state.step,source.snapshot?.id,live,held,source.reason,value,Math.floor(now/60000)].join('|');
-    if(sig===signature)return;signature=sig;
-    const data=momentumSeries(history,bars,state.step,now);
-    for(const k of ['score','spx','spy','dp'])series[k].setData(data[k]);
-    // Reference is one visibly separate amber column at the latest displayed bar.
-    // Never write it to the history or backfill preceding bars.
-    const refTime=last?.t/1000,alreadyObserved=data.score.some(x=>x.time===refTime&&Number.isFinite(x.value));
-    series.ref.setData(!live&&hasScore&&Number.isFinite(refTime)&&last.t<=now&&!alreadyObserved?[{time:refTime,value,color:'#e7b35a'}]:[]);
   }
   function update(){if(pending)return;pending=true;requestAnimationFrame(()=>{pending=false;refresh();});}
   toggle.addEventListener('change',()=>{enabled=toggle.checked;try{localStorage.setItem(PREF,String(enabled));}catch{}update();});
-  if(enabled&&context().symbol==='SPYUSDT')addPane();
   void profileStore(HISTORY).then(v=>{history=mergeMomentum(v,null);}).catch(()=>{}).finally(()=>{ready=true;capture();update();});
   update();
   return {receive(p,m,d,h){pair=p;maps=m;dark=d;held=Boolean(h);capture();update();},update,enabled:()=>enabled};
