@@ -8,7 +8,7 @@ import {mountSpyBodyDivergence} from './spy-body-divergence-ui.mjs?v=20261231-sp
 let spyBodyDivergenceLayer;
 import {mountPriceWedges} from './price-wedge-ui.mjs?v=20261129-wedge1';
 let priceWedgeLayer;
-import {mountGex} from './gex-ui-pair.mjs?v=20261231-hedge1';
+import {mountGex} from './gex-ui-pair.mjs?v=20261231-hedge-m15live1';
 let gexLayer;let gexFlowState={};
 import {clusterTakerNf,nfOiWeights} from './cluster-taker-nf.mjs?v=20261231-spx-nf1';
 import {ny as nfNy,tradingDay,closeMinute} from './rth-structure.mjs';
@@ -821,6 +821,37 @@ function updateCandleCountdown(){
 // Native Binance candles of the opposite timeframe. Use the same history window,
  // body-volume EWMA and RTH mapping as the price candle colors.
 const crossSpyFrames=new Map();
+// Hedge always uses native SPY M15, even when the price chart is H1.
+const hedgeM15Feed={bars:[],at:0,attempt:0,pending:false,error:false};
+function hedgeM15Context(){
+  const step=STEPS['15m'],now=Date.now()+serverOffsetMs;
+  if($('interval').value==='15m'&&cache?.interval==='15m'){
+    return {hedgeBars:cache.SPYUSDT??[],hedgeStep:step,hedgeLive:isChartLive()};
+  }
+  const cross=crossSpyFrames.get(otherSpyKey('15m'));
+  const recent=hedgeM15Feed.bars,merged=new Map((cross?.bars??[]).map(b=>[b.t,b]));
+  for(const b of recent)merged.set(b.t,b);
+  const bars=[...merged.values()].sort((a,b)=>a.t-b.t),last=recent.at(-1);
+  const live=!hedgeM15Feed.error&&Date.now()-hedgeM15Feed.at<15000&&last?.t===Math.floor(now/step)*step;
+  return {hedgeBars:bars,hedgeStep:step,hedgeLive:Boolean(live)};
+}
+async function refreshHedgeM15(){
+  if(document.hidden||$('symbol').value!=='SPYUSDT'||$('interval').value==='15m'||!gexLayer?.needsHedgeM15?.())return;
+  const feed=hedgeM15Feed,wall=Date.now();
+  if(feed.pending||wall-feed.attempt<(feed.error?15000:3000))return;
+  feed.pending=true;feed.attempt=wall;
+  try{
+    const step=STEPS['15m'],limit=feed.bars.length&&wall-feed.at<step*2?3:100;
+    const raw=await getJSON('/fapi/v1/klines?symbol=SPYUSDT&interval=15m&limit='+limit);
+    if(!Array.isArray(raw))throw Error('Kline M15 không hợp lệ');
+    const now=Date.now()+serverOffsetMs,fresh=parseKlines(raw,now,step,{includeOpen:true});
+    if(!fresh.length)throw Error('Chưa có nến M15');
+    const merged=new Map(feed.bars.map(b=>[b.t,b]));for(const b of fresh)merged.set(b.t,b);
+    feed.bars=[...merged.values()].sort((a,b)=>a.t-b.t).slice(-192);
+    feed.at=Date.now();feed.error=false;
+  }catch{feed.error=true;}finally{feed.pending=false;gexLayer?.refreshHedge?.();}
+}
+
 function otherSpyFrame(){
   if($('symbol').value!=='SPYUSDT')return null;
   return $('interval').value==='15m'?'1h':$('interval').value==='1h'?'15m':null;
@@ -1331,7 +1362,7 @@ if(init()){
   nfInput.onchange=()=>render(false);nfWindow.onchange=()=>render(false);
    for(const id of ['alignment','oi-candle-bars-toggle','spy-volume-body-toggle','nf-smooth-toggle','h1-score-line-toggle','composite-nf-mirror','composite-nf-mode']){const node=$(id);const label=node?.closest('label')??node?.closest('button');if(label)label.style.display='none';}
   tpoLayer=mountTpo({chart,price,controls:document.querySelector('.toggles'),host:$('chart'),get:getJSON,context:()=>({symbol:$('symbol').value,interval:$('interval').value,bars:rows[$('symbol').value]??[],now:cache?.serverTime??Date.now()})});
-  gexLayer=mountGex({chart,price,chartSetup:readChartSetup(),context:()=>({...gexFlowState,live:isChartLive(),symbol:$('symbol').value,anchor:exposureAnchorTime,bars:rows[$('symbol').value]??[],step:STEPS[$('interval').value],now:Date.now()+serverOffsetMs})});
+  gexLayer=mountGex({chart,price,chartSetup:readChartSetup(),context:()=>({...gexFlowState,...hedgeM15Context(),live:isChartLive(),symbol:$('symbol').value,anchor:exposureAnchorTime,bars:rows[$('symbol').value]??[],step:STEPS[$('interval').value],now:Date.now()+serverOffsetMs})});
   SETUP_CONTROL_IDS.push(...TPO_CONTROL_IDS);
   restoreSavedSetup();syncChartFrameButtons();syncColorStripButton();
   wlrBandShapeControl.restore(readChartSetup());
@@ -1379,7 +1410,7 @@ if(init()){
   void refreshOiWidths($('interval').value);
   void currentOiLoader.start();
   setInterval(()=>{if(!document.hidden&&$('symbol').value==='SPYUSDT'){void currentOiLoader.start();}},1000);
-  setLive();refreshCalendar();refresh(true);setInterval(()=>{if(!isChartLive()){setLive();updateCrossSpyVReadout();}updateH1TrendAgeReadout();if(!document.hidden&&!loading)refresh();},LIVE_REFRESH_MS);
+  setLive();refreshCalendar();refresh(true);setInterval(()=>{if(!isChartLive()){setLive();updateCrossSpyVReadout();}updateH1TrendAgeReadout();void refreshHedgeM15();if(!document.hidden&&!loading)refresh();else if(!document.hidden)gexLayer?.refreshHedge?.();},LIVE_REFRESH_MS);
   setInterval(()=>{if(!document.hidden)void refreshOiWidths($('interval').value);},15000);
   document.addEventListener('visibilitychange',()=>{if(!document.hidden){void refreshOiWidths($('interval').value);void currentOiLoader.start();}});
   setInterval(()=>{if(!document.hidden)refreshCalendar();},CALENDAR_REFRESH_MS);

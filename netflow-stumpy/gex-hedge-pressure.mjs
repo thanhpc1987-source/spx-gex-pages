@@ -8,20 +8,26 @@ const nf=new Intl.NumberFormat('en-US',{maximumFractionDigits:2});
 export const dollars=value=>!finite(value)?'—':(value<0?'−':value>0?'+':'')+(Math.abs(value)>=1e9?nf.format(Math.abs(value)/1e9)+'B':Math.abs(value)>=1e6?nf.format(Math.abs(value)/1e6)+'M':Math.abs(value)>=1e3?nf.format(Math.abs(value)/1e3)+'K':nf.format(Math.abs(value)))+'$';
 const pct=x=>!finite(x)?'—':(x>0?'+':'')+x.toFixed(3)+'%';
 const rth=t=>{const c=ny(t);return tradingDay(c.day)&&c.minute>=570&&c.minute<closeMinute(c.day);};
-export function hedgeReference(series,state,held=false,now=Date.now()){
+export function hedgeReference(series,state,held=false,now=Date.now(),mode='hedge'){
   const at=Date.parse(series?.snapshotAt);
   if(!finite(at)||at>now+5000)return {at,live:false,status:'CHỜ NGUỒN',move:null};
-  const day=ny(at).day;
-  const bars=state.bars??[],last=bars.at(-1);
+  const day=ny(at).day,currentDay=ny(now).day===day,inRth=rth(now),sourceFresh=!held&&currentDay&&now-at<=30*60000;
+  const sourceStatus=held?'BẢN LƯU · TC':!currentDay?'PHIÊN CŨ · TC':!sourceFresh?'NGUỒN CŨ · TC':null;
+  const base={at,day,stamp:vn.format(at),spotEstimated:Boolean(series.sourceSpotFallback)};
+  // Sensitivity is an independent hypothetical shock evaluated at the GEX snapshot.
+  if(mode==='sensitivity')return {...base,live:sourceFresh,status:sourceStatus??(inRth?'GEX MỚI · RTH':'GEX MỚI'),move:null};
+  const step=900000,bars=state.hedgeBars??(state.step===step?state.bars:[])??[],last=bars.at(-1);
   const bar=bars.findLast(b=>finite(b.t)&&b.t<=now&&ny(b.t).day===day&&rth(b.t)&&finite(b.o)&&b.o>0&&finite(b.c)&&b.c>0);
-  const current=ny(now).day===day&&rth(now)&&bar===last&&finite(state.step)&&bar?.t+state.step>now;
-  const live=Boolean(state.live&&!held&&current&&now-at<=30*60000);
+  const current=currentDay&&inRth&&bar===last&&finite(bar?.t)&&bar.t===Math.floor(now/step)*step;
+  const priceLive=state.hedgeLive??(state.step===step&&state.live);
+  const live=Boolean(sourceFresh&&current&&priceLive);
   const move=bar?100*(bar.c/bar.o-1):null;
-  return {at,day,barTime:bar?.t,move,live,status:live?'LIVE ƯỚC TÍNH':held?'BẢN LƯU · TC':ny(now).day!==day?'PHIÊN CŨ · TC':now-at>30*60000?'NGUỒN CŨ · TC':!current?'NGOÀI RTH · TC':'GIÁ CŨ · TC',stamp:vn.format(at),barStamp:bar?vn.format(bar.t):null,spotEstimated:Boolean(series.sourceSpotFallback)};
+  const status=live?'LIVE ƯỚC TÍNH':sourceStatus??(!inRth?'NGOÀI RTH · TC':!current?'CHỜ NẾN M15':'GIÁ M15 CŨ · TC');
+  return {...base,barTime:bar?.t,barStamp:bar?vn.format(bar.t):null,move,live,status};
 }
 export function hedgeSpectrum(series,mapping,state,rangePct,mode,held=false,now=Date.now()){
   if(!series||!mapping||!(mapping.ratio>0)||!finite(mapping.offset)||series.greek!=='gamma'||series.unit!=='usd_per_1pct_move')return null;
-  const ref=hedgeReference(series,state,held,now),rows=[];
+  const ref=hedgeReference(series,state,held,now,mode),rows=[];
   for(const r of series.rows??[]){
     const level=r.strike*mapping.ratio+mapping.offset;
     if(!finite(r.net)||!finite(level)||!(level>0)||!finite(r.strike))continue;
@@ -41,7 +47,7 @@ export function hedgeSummary(data){
   if(!data)return 'CHỜ GEX';
   const {symbol,ref,mode,peak,max,total,rangePct}=data;
   const scope=rangePct?'±'+rangePct+'%':'toàn phổ';
-  const details=mode==='hedge'?'Δ thân nến '+pct(ref.move)+(ref.barStamp?' · nến '+ref.barStamp+' VN':'')+' · tổng '+dollars(total)+' USD': 'Giá ↑0,1%: '+dollars(total)+' USD · ↓0,1%: '+dollars(finite(total)?-total:null)+' USD';
+  const details=mode==='hedge'?'Δ thân M15 '+pct(ref.move)+(ref.barStamp?' · M15 '+ref.barStamp+' VN':'')+' · tổng '+dollars(total)+' USD': 'Giá ↑0,1%: '+dollars(total)+' USD · ↓0,1%: '+dollars(finite(total)?-total:null)+' USD';
   return symbol+' · '+ref.status+' · GEX '+(ref.stamp??'—')+' VN · '+details+' · '+scope+' · '+(peak&&max>0?'nhạy nhất K '+nf.format(peak.strike)+' / '+nf.format(peak.level)+' chart · '+dollars(max).replace(/^\+/,'')+' USD':'chưa có độ nhạy')+(ref.spotEstimated?' · quy đổi giá ước tính':'');
 }
 const buy='#39e0ad',sell='#ff7183',muted='#94a3b8';
@@ -81,7 +87,7 @@ export function drawHedge({context:ctx,mediaSize:{height},layout,data,priceToY})
   const line=(str,n,color='#dbe6ee',bold=false)=>{ctx.font=(bold?'600 ':'')+Math.max(8,font-1)+'px system-ui';ctx.fillStyle=color;ctx.fillText(str,x,3+n*font,Math.max(1,width-6));};
   line(symbol+' · '+(sensitivity?'G-SENS':'HEDGE'),0,'#e5edf6',true);
   line(ref.status,1,ref.live?'#9dddc9':'#ffb45b');
-  line(sensitivity?'↓0,1%        ↑0,1%':'Δ nến '+pct(ref.move),2);
+  line(sensitivity?'↓0,1%        ↑0,1%':'Δ M15 '+pct(ref.move),2);
   line(sensitivity?'xanh mua · đỏ bán':'← mua  /  bán →',3);
   line(peak&&max>0?'K '+nf.format(peak.strike)+' · '+dollars(max).replace(/^\+/,''):'CHỜ DỮ LIỆU',4,peak&&max>0?'#f6c85f':'#9aaabb');
   ctx.restore();
