@@ -8,7 +8,7 @@ import {mountSpyBodyDivergence} from './spy-body-divergence-ui.mjs?v=20261231-sp
 let spyBodyDivergenceLayer;
 import {mountPriceWedges} from './price-wedge-ui.mjs?v=20261129-wedge1';
 let priceWedgeLayer;
-import {mountGex} from './gex-ui-pair.mjs?v=20261231-spx-nf1';
+import {mountGex} from './gex-ui-pair.mjs?v=20261231-hedge1';
 let gexLayer;let gexFlowState={};
 import {clusterTakerNf,nfOiWeights} from './cluster-taker-nf.mjs?v=20261231-spx-nf1';
 import {ny as nfNy,tradingDay,closeMinute} from './rth-structure.mjs';
