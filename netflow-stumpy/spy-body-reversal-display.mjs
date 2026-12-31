@@ -1,12 +1,12 @@
 import {SpectrumPrimitive} from './spectrum-primitive.mjs?v=20261104-oi-smooth1';
 
-export const reversalExitLabel=t=>t.reason==='SPY_FLIP'?'Đổi dấu SPY V':t.deferredTpTime!=null?'Trend yếu sau mốc V₂':'Mốc V₂ đủ 4 M15';
+export const reversalExitLabel=(t,frame='M15')=>t.reason==='SPY_FLIP'?'Đổi dấu SPY V':t.deferredTpTime!=null?'Trend yếu sau mốc V₂':'Mốc V₂ đủ 4 '+frame;
 const side=p=>p.direction>0?'BUY':'SELL';
 export function reversalTradeDisplay(report){
   if(!report)return {status:'Chờ dữ liệu',position:null,latest:null,events:[]};
   const events=[];
   const entry=p=>events.push({kind:'entry',time:p.entryTime/1000,value:p.entry,direction:p.direction,label:side(p)});
-  for(const t of report.trades){entry(t);events.push({kind:'exit',time:t.exitTime/1000,value:t.exit,direction:t.direction,label:'THOÁT '+side(t),reason:reversalExitLabel(t)});}
+  for(const t of report.trades){entry(t);events.push({kind:'exit',time:t.exitTime/1000,value:t.exit,direction:t.direction,label:'THOÁT '+side(t),reason:reversalExitLabel(t,report.frame??'M15')});}
   // A censored position has a real entry but no observed exit fill.
   for(const t of report.censored??[])entry(t);
   const p=report.open;

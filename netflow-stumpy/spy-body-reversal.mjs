@@ -156,8 +156,9 @@ export function bodyReversalHistory(bars,states=new Map(),options={}){
 export function bodyReversalCache(){
   let key='',value=null;
   return {get(bars,states,options){
-    const closed=bars.filter(b=>b.t+STEP<=options.now);
-    const next=JSON.stringify([options.adaptive,closed.map(b=>[b.t,b.o,b.h,b.l,b.c,b.session,b.sourceComplete]),options.adaptive?[...states.values()].filter(s=>!s.preview).map(s=>[s.t,s.blockStart,s.blockEnd,s.direction,s.quality]):[]]);
+    const step=options.step??STEP;
+    const closed=bars.filter(b=>b.t+step<=options.now);
+    const next=JSON.stringify([step,options.adaptive,closed.map(b=>[b.t,b.o,b.h,b.l,b.c,b.session,b.sourceComplete]),options.adaptive?[...states.values()].filter(s=>!s.preview).map(s=>[s.t,s.blockStart,s.blockEnd,s.direction,s.quality]):[]]);
     if(next!==key||!value){value=closedReversalHistory(closed,states,options);key=next;}
     return withLivePreview(value,bars,states,options);
   },clear(){key='';value=null;}};
