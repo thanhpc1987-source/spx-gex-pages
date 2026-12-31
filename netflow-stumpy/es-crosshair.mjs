@@ -8,7 +8,12 @@ export function esEquivalent(spyPrice,offset=0){
   return Number.isFinite(equivalent)&&equivalent>0?equivalent:null;
 }
 
-export function mountEsCrosshair({chart,price,host,symbolControl,settingsTools}){
+export function miniBasis(miniPrice,spyPrice){
+  if(!Number.isFinite(miniPrice)||miniPrice<=0||!Number.isFinite(spyPrice)||spyPrice<=0)return null;
+  const basis=miniPrice-spyPrice*10;
+  return Number.isFinite(basis)?basis:null;
+}
+export function mountEsCrosshair({chart,price,host,symbolControl,settingsTools,getCurrentSpy=()=>null}){
   const doc=host.ownerDocument;
   let offset=0;
   try{
@@ -38,27 +43,29 @@ export function mountEsCrosshair({chart,price,host,symbolControl,settingsTools})
     label.style.display='block';
     label.style.top=Math.max(0,Math.min(paneHeight-label.offsetHeight,y-label.offsetHeight/2))+'px';
   };
-  const setting=doc.createElement('label');
-  setting.id='es-crosshair-setting';
+  const setting=doc.createElement('div');setting.id='es-crosshair-setting';
   setting.style.cssText='display:inline-flex;align-items:center;gap:5px;flex-wrap:wrap;font-size:12px';
-  setting.textContent='Bù giá ES (điểm)';
-  setting.title='Nhập giá ES thực tế trừ SPYUSDT × 10 tại cùng thời điểm. Mặc định 0. Chỉ hiệu chỉnh quy đổi, không phải báo giá trực tiếp.';
-  const input=doc.createElement('input');
-  input.id='es-crosshair-offset';
-  input.type='number';
-  input.step='0.25';
-  input.value=String(offset);
-  input.setAttribute('aria-label','Chênh lệch S&P 500 E-mini so với SPYUSDT nhân 10, tính bằng điểm');
-  input.style.cssText='width:90px;padding:4px 6px;background:#0e1726;border:1px solid #38546e;border-radius:4px;color:#d8e5f4;font:inherit';
-  setting.append(input);
-  settingsTools?.append(setting);
-  input.addEventListener('change',()=>{
-    const next=input.value.trim()===''?0:Number(input.value);
-    if(!Number.isFinite(next)){input.value=String(offset);return;}
-    offset=next;input.value=String(offset);
+  const caption=doc.createElement('label');caption.htmlFor='es-crosshair-mini-price';caption.textContent='Giá SP500 mini hiện tại';
+  setting.title='Nhập giá SP500 mini tại thời điểm hiện tại. Độ bù = giá mini nhập − SPYUSDT LIVE × 10; giữ nguyên độ bù đến lúc hiệu chỉnh lại.';
+  const input=doc.createElement('input');input.id='es-crosshair-mini-price';input.type='number';input.step='0.01';input.min='0.01';
+  input.placeholder='Nhập giá';input.setAttribute('aria-label','Giá SP500 mini hiện tại');
+  input.style.cssText='width:98px;padding:4px 6px;background:#0e1726;border:1px solid #38546e;border-radius:4px;color:#d8e5f4;font:inherit';
+  const button=doc.createElement('button');button.type='button';button.textContent='Tính';button.title='Tính lại độ bù theo giá SPYUSDT LIVE';
+  const status=doc.createElement('small');status.id='es-crosshair-calibration';status.setAttribute('role','status');
+  const signed=x=>(x>0?'+':'')+format.format(x);
+  status.textContent='Bù '+signed(offset)+' điểm';status.style.color='#a7b5c6';
+  setting.append(caption,input,button,status);settingsTools?.append(setting);
+  const calibrate=()=>{
+    const mini=input.value.trim()===''?NaN:Number(input.value);
+    if(!Number.isFinite(mini)||mini<=0){status.textContent='Nhập giá mini hợp lệ';status.style.color='#e7b35a';return;}
+    const spy=getCurrentSpy(),next=miniBasis(mini,spy);
+    if(next===null){status.textContent='Chờ giá SPYUSDT LIVE';status.style.color='#e7b35a';return;}
+    offset=next;status.textContent='Bù '+signed(offset)+' điểm';status.title='Mini '+format.format(mini)+' · SPY '+format.format(spy)+' · '+new Date().toLocaleString('vi-VN',{timeZone:'Asia/Ho_Chi_Minh',hourCycle:'h23'})+' VN';status.style.color='#36e3b1';
     try{globalThis.localStorage?.setItem(STORAGE_KEY,String(offset));}catch{}
     hide();
-  });
+  };
+  input.addEventListener('change',calibrate);input.addEventListener('keydown',event=>{if(event.key==='Enter'){event.preventDefault();calibrate();}});
+  button.addEventListener('click',calibrate);
   chart.subscribeCrosshairMove(update);
   host.addEventListener('pointerleave',hide);
   symbolControl.addEventListener('change',()=>{

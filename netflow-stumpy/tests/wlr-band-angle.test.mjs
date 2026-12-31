@@ -67,27 +67,46 @@ test('both sides of a data gap still appear and do not connect through it',()=>{
   assert.ok(groups.flatMap(g=>g.segments).every(s=>s.direction===0));
 });
 
-test('independent zoom and pan preserve the time and price of both Renko edges',()=>{
-  const rows=turn(),groups=model(rows);
+test('independent horizontal and vertical zoom and pan lock both rails to 45 screen degrees',()=>{
+  const rows=turn(),groups=model(rows),candles=new Map(candlesFor(rows).map(c=>[c.t,c]));
   const close=(actual,expected)=>assert.ok(Math.abs(actual-expected)<1e-8);
-  for(const [xScale,yScale,xOffset,yOffset] of [[6,12,0,200],[11,25,-68,360],[3,9,32,80]]){
+  for(const xScale of [.5,3,6,11,40,100])for(const yScale of [1,9,12,25,200])for(const xOffset of [-500,0,800]){
+    const yOffset=300;
     for(const g of groups){
       const timeToX=time=>((time-t0/1000)/(step/1000))*xScale+xOffset;
       const priceToY=price=>yOffset-(price-100)*yScale;
-      const yToPrice=y=>100+(yOffset-y)/yScale;
       const plot=projectAngleBands(g,timeToX,priceToY);
+      assert.equal(plot.length,g.geometry.segments.length);
+      let bestUpper=Infinity,bestLower=Infinity;
       for(const [i,s] of plot.entries()){
-        const segment=g.geometry.segments[i];
-        assert.ok(segment.resistanceFrom>=segment.supportFrom&&segment.resistanceTo>=segment.supportTo);
         close(s.x1,timeToX(g.points[s.start].t/1000));
         close(s.x2,timeToX(g.points[s.end].t/1000));
-        close(yToPrice(s.upper.y1),segment.resistanceFrom);
-        close(yToPrice(s.lower.y1),segment.supportFrom);
-        close(yToPrice(s.upper.y2),segment.resistanceTo);
-        close(yToPrice(s.lower.y2),segment.supportTo);
-        assert.equal(Math.sign(s.resistanceTo-s.resistanceFrom),s.direction);
-        if(i>0)assert.deepEqual([plot[i-1].x2,plot[i-1].upper.y2,plot[i-1].lower.y2],[s.x1,s.upper.y1,s.lower.y1]);
+        for(const field of ['upper','lower']){
+          close(Math.atan2(s[field].y1-s[field].y2,s.x2-s.x1)*180/Math.PI,s.direction*45);
+          if(i>0)close(plot[i-1][field].y2,s[field].y1);
+        }
+        if(i>0)close(plot[i-1].x2,s.x1);
+        for(let j=s.start;j<=s.end&&j<g.closed;j++){
+          const f=(timeToX(g.points[j].t/1000)-s.x1)/(s.x2-s.x1),c=candles.get(g.points[j].t);
+          const u=s.upper.y1+f*(s.upper.y2-s.upper.y1),l=s.lower.y1+f*(s.lower.y2-s.lower.y1);
+          const du=priceToY(c.h)-u,dl=l-priceToY(c.l);
+          assert.ok(du>=-1e-8&&dl>=-1e-8);
+          bestUpper=Math.min(bestUpper,Math.abs(du));bestLower=Math.min(bestLower,Math.abs(dl));
+        }
       }
+      close(bestUpper,0);close(bestLower,0);
+    }
+  }
+});
+
+test('pure panning translates rails with prices and times without altering their relative shape',()=>{
+  for(const g of model(turn())){
+    const X=t=>(t-t0/1000)/900*6,Y=p=>600-p*4;
+    const a=projectAngleBands(g,X,Y),b=projectAngleBands(g,t=>X(t)+113,p=>Y(p)-27);
+    for(const [i,s] of a.entries()){
+      assert.ok(Math.abs(b[i].x1-s.x1-113)<1e-8);
+      for(const field of ['upper','lower'])for(const y of ['y1','y2'])
+        assert.ok(Math.abs(b[i][field][y]-s[field][y]+27)<1e-8);
     }
   }
 });
@@ -180,9 +199,11 @@ test('SPY clips the first group to 14 days without refitting it after the cutoff
   const [projected]=projectAngleBands(after,timeToX,price=>price);
   const expectedStart=now+step-WLR_RENKO_DAYS*24*60*60*1000;
   assert.equal(projected.x1,timeToX(expectedStart/1000));
-  const segment=after.geometry.segments[0];
-  const fraction=after.visibleStart/(segment.end-segment.start);
-  assert.ok(Math.abs(projected.upper.y1-(segment.resistanceFrom+fraction*(segment.resistanceTo-segment.resistanceFrom)))<1e-8);
+  const [full]=projectAngleBands({...after,visibleStart:0},timeToX,price=>price);
+  const fraction=(projected.x1-full.x1)/(full.x2-full.x1);
+  assert.ok(Math.abs(projected.upper.y1-(full.upper.y1+fraction*(full.upper.y2-full.upper.y1)))<1e-8);
+  const [warmup]=projectAngleBands(after,time=>time<expectedStart/1000?null:timeToX(time),price=>price);
+  assert.deepEqual(warmup,projected);
 });
 
 test('SPY automatic brick size smooths an ATR jump on a newly accepted closed brick',()=>{
@@ -250,7 +271,7 @@ test('the Renko settings restore together and controls only show in the appropri
 });
 
 for (const brickMode of ['auto','manual']) {
-  test(`solid Renko rails keep both prices and endpoints on every M15 close (${brickMode})`,()=>{
+  test(`solid Renko rails stay fixed at a constant viewport on every M15 close (${brickMode})`,()=>{
     const rows=make(Array.from({length:170},(_,i)=>{
       const j=i%60;
       return 600+.5*Math.max(0,Math.min(j-13,41-j));

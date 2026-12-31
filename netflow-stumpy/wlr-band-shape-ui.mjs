@@ -1,8 +1,8 @@
 import {WLR_BAND_MODES} from './wlr-band-shape.mjs?v=20261129-band-shape1';
-import {WLR_ANGLE_MODE,WLR_RENKO_DAYS,RENKO_BRICK_ATR,normalizeRenkoBrickAtr} from './wlr-band-angle.mjs?v=20261220-wlr-lock1';
+import {WLR_ANGLE_MODE,WLR_RENKO_DAYS,RENKO_BRICK_ATR,normalizeRenkoBrickAtr} from './wlr-band-angle.mjs?v=20270101-wlr-45-lock1';
 
 const KEY='netflow:wlr-band-shape:v1';
-const MODE_LABELS=[['original','Gốc'],['segments','Nối đoạn'],['zigzag','Zigzag'],[WLR_ANGLE_MODE,'Zigzag 3 đoạn · Renko']];
+const MODE_LABELS=[['original','Gốc'],['segments','Nối đoạn'],['zigzag','Zigzag'],[WLR_ANGLE_MODE,'Zigzag 3 đoạn · Renko 45°']];
 
 export function mountWlrBandShape({document,storage,onChange}){
   const label=document.createElement('label'),select=document.createElement('select');
@@ -16,14 +16,14 @@ export function mountWlrBandShape({document,storage,onChange}){
     select.append(option);
   }
   select.value='segments';
-  label.title='Chỉ đổi hình hai biên WLR. Zigzag 3 đoạn dùng Renko để lọc đường giữa WLR trong '+WLR_RENKO_DAYS+' ngày gần nhất. Mỗi cụm có tối đa ba đoạn tăng, giảm hoặc đi ngang theo thời gian và giá. Biên trên là kháng cự theo đỉnh râu nến, biên dưới là hỗ trợ theo đáy râu nến của nhóm đã đóng. SPY M15 tự động dùng phân vị râu nến và nhóm tối đa 48 nến. Nét đứt có thể dịch chuyển khi nhóm đang hình thành. Nét liền khi cả nhóm đã chốt giá và điểm gãy. Đường giữa và tín hiệu giữ công thức gốc.';
+  label.title='Chỉ đổi hình hai biên WLR. Zigzag 3 đoạn dùng Renko để lọc đường giữa WLR trong '+WLR_RENKO_DAYS+' ngày gần nhất. Mỗi cụm có tối đa ba đoạn tăng +45°, giảm −45° hoặc đi ngang 0° trên màn hình, kể cả khi zoom hoặc kéo. Biên trên là kháng cự theo đỉnh râu nến, biên dưới là hỗ trợ theo đáy râu nến của nhóm đã đóng. SPY M15 tự động dùng phân vị râu nến và nhóm tối đa 48 nến. Nét đứt có thể dịch chuyển khi nhóm đang hình thành. Nét liền khi nhóm đã chốt điểm gãy; vị trí biên theo giá có thể thay đổi theo tỷ lệ trục để giữ góc 45°. Đường giữa và tín hiệu giữ công thức gốc.';
   label.append('Biên WLR: ',select);
 
   const referenceLabel=document.createElement('label'),reference=document.createElement('input');
   reference.id='wlr-angle-reference';
   reference.type='checkbox';
   reference.checked=true;
-  referenceLabel.title='Hiện biên WLR gốc để đối chiếu giá. Các điểm gãy Renko bám theo thời gian và giá khi zoom hoặc kéo biểu đồ.';
+  referenceLabel.title='Hiện biên WLR gốc để đối chiếu giá. Các điểm gãy Renko giữ nguyên thời gian; biên 45° được vẽ lại theo tỷ lệ màn hình khi zoom hoặc kéo.';
   referenceLabel.append(reference,'Biên gốc mờ');
   const modeLabel=document.createElement('label'),brickMode=document.createElement('select');
   modeLabel.className='compact-control';

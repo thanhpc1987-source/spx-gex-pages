@@ -143,7 +143,13 @@ function groupForDisplay(points, segments, {closed, minimumIndex, step, candlesB
         segments: group.map(segment => ({...segment, confirmedAt, start: segment.start - first, end: segment.end - first}))
       };
       const fit = stable ? fitStableAngleGroup : fitAngleGroup;
-      groups.push({...model, geometry: fit(model, candlesByTime)});
+      // Retain the closed-candle wicks so the visual rails can be refitted
+      // in screen pixels without re-running the Renko classifier on zoom.
+      const wickSamples = model.points.slice(0, model.closed).map((row,index) => {
+        const candle = candlesByTime.get(row.t);
+        return {index, high: candle?.h, low: candle?.l};
+      });
+      groups.push({...model, wickSamples, stable, geometry: fit(model, candlesByTime)});
     }
     group = [];
   }
@@ -320,20 +326,64 @@ function fitStableAngleGroup(model, candlesByTime) {
   };
 }
 
+// Lock DISPLAY angles, not price/time slopes. The chart's media space is
+// measured in CSS pixels, so +/-45 degrees means |dy| = |dx| on each leg.
+// Refit the same closed-wick envelope on every native pane paint.
 export function projectAngleBands(model, timeToX, priceToY) {
-  if (!model?.geometry) return [];
-  return model.geometry.segments.flatMap(segment => {
-    const start = Math.max(segment.start, model.visibleStart ?? 0);
+  if (!model?.geometry || !model.points?.length) return [];
+  const visibleStart = model.visibleStart ?? 0;
+  const x = model.points.map(row => timeToX(row.t / 1000));
+  // Pre-display WLR warmup can precede the chart's first time point.
+  // Groups contain contiguous bars, so extend their actual bar spacing.
+  const first = x.findIndex(finite), last = x.findLastIndex(finite);
+  if (first < 0 || last <= first) return [];
+  const spacing = (x[last] - x[first]) / (last - first);
+  if (!(spacing > 0)) return [];
+  for (let i = 0; i < x.length; i++) if (!finite(x[i])) x[i] = x[first] + (i - first) * spacing;
+
+  const relative = new Array(x.length);
+  let y = 0;
+  const legs = [];
+  for (const segment of model.geometry.segments) {
+    const {start,end,direction} = segment;
+    if (!(x[end] > x[start]) || ![-1,0,1].includes(direction)) return [];
+    const y1 = y;
+    for (let i = start; i <= end; i++) relative[i] = y1 - direction * (x[i] - x[start]);
+    y = relative[end];
+    legs.push({...segment, y1, y2:y});
+  }
+  const upperResiduals = [], lowerResiduals = [];
+  for (const sample of model.wickSamples ?? []) {
+    const baseline = relative[sample.index];
+    const high = priceToY(sample.high), low = priceToY(sample.low);
+    if (![baseline,high,low].every(finite)) continue;
+    upperResiduals.push(Math.min(high,low) - baseline);
+    lowerResiduals.push(Math.max(high,low) - baseline);
+  }
+  // Compatibility for geometry-only callers: anchor to the old fitted rails.
+  if (!upperResiduals.length) {
+    for (const leg of legs) {
+      for (const [index,up,down] of [[leg.start,leg.resistanceFrom,leg.supportFrom],[leg.end,leg.resistanceTo,leg.supportTo]]) {
+        const a = priceToY(up), b = priceToY(down);
+        if (![a,b,relative[index]].every(finite)) continue;
+        upperResiduals.push(Math.min(a,b) - relative[index]);
+        lowerResiduals.push(Math.max(a,b) - relative[index]);
+      }
+    }
+  }
+  if (!upperResiduals.length) return [];
+  // Match the existing regular full-wick fit and SPY M15 robust percentile fit.
+  const tail = model.stable && upperResiduals.length >= 20 ? .05 : 0;
+  const upperOffset = tail ? percentile(upperResiduals, tail) : Math.min(...upperResiduals);
+  const lowerOffset = tail ? percentile(lowerResiduals, 1 - tail) : Math.max(...lowerResiduals);
+  if (![upperOffset,lowerOffset].every(finite)) return [];
+  return legs.flatMap(segment => {
+    const start = Math.max(segment.start, visibleStart);
     if (start >= segment.end) return [];
-    const x1 = timeToX(model.points[start].t / 1000);
-    const x2 = timeToX(model.points[segment.end].t / 1000);
-    const fraction = (start - segment.start) / (segment.end - segment.start);
-    const upperStart = segment.resistanceFrom + fraction * (segment.resistanceTo - segment.resistanceFrom);
-    const lowerStart = segment.supportFrom + fraction * (segment.supportTo - segment.supportFrom);
-    const upper = {y1: priceToY(upperStart), y2: priceToY(segment.resistanceTo)};
-    const lower = {y1: priceToY(lowerStart), y2: priceToY(segment.supportTo)};
-    if (x2 <= x1 || ![x1, x2, upper.y1, upper.y2, lower.y1, lower.y2].every(finite)) return [];
-    return [{...segment, x1, x2, upper, lower}];
+    const x1 = x[start], x2 = x[segment.end];
+    const y1 = relative[start], y2 = relative[segment.end];
+    return [{...segment,x1,x2,upper:{y1:y1+upperOffset,y2:y2+upperOffset},
+      lower:{y1:y1+lowerOffset,y2:y2+lowerOffset}}];
   });
 }
 

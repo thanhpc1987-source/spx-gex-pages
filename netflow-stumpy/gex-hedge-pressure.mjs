@@ -111,7 +111,7 @@ export function drawHedge({context:ctx,mediaSize:{height},layout,data,priceToY})
   if(!layout||!data||!(height>0)||!(layout.half>0))return;
   const {x,half,font,rowPixels,mobile}=layout,{symbol,mode,ref,rows,peak,max,zero}=data;
   const sensitivity=mode==='sensitivity';
-  const header=Math.min(height,Math.max(49,font*(sensitivity?6:7)+8)),width=half*2+6;
+  const header=Math.min(height,Math.max(40,font*4+8)),width=half*2+6;
   ctx.save();ctx.beginPath();ctx.rect(x-half-3,0,width,height);ctx.clip();
   ctx.fillStyle='rgba(5,14,27,.36)';ctx.fillRect(x-half-3,0,width,height);
   ctx.strokeStyle='#7a8ca5';ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(x,header);ctx.lineTo(x,height);ctx.stroke();
@@ -140,14 +140,16 @@ export function drawHedge({context:ctx,mediaSize:{height},layout,data,priceToY})
   ctx.fillStyle='rgba(8,18,32,.96)';ctx.fillRect(x-half-3,0,width,header);
   ctx.textAlign='center';ctx.textBaseline='top';
   const line=(str,n,color='#dbe6ee',bold=false)=>{ctx.font=(bold?'600 ':'')+Math.max(8,font-1)+'px system-ui';ctx.fillStyle=color;ctx.fillText(str,x,3+n*font,Math.max(1,width-6));};
-  line(symbol+' · '+(sensitivity?'G-SENS 0DTE':'HEDGE 0DTE'),0,'#e5edf6',true);
-  line(ref.status,1,ref.live?'#9dddc9':'#ffb45b');
-  line('GEX '+(ref.stamp??'—')+' VN',2,'#afc6dc');
-  let n=3;
-  if(!sensitivity)line(ref.updateStamp?'Giá '+ref.updateStamp+' VN':ref.barStamp?'M15 '+ref.barStamp+' VN':'Giá · CHỜ M15',n++,'#afc6dc');
-  line(sensitivity?'↓0,1%        ↑0,1%':'Δ M15 '+pct(ref.move),n++);
-  line(sensitivity?'xanh mua · đỏ bán':'← mua  /  bán →',n++);
-  line(peak&&max>0?'MAX K '+nf.format(peak.strike)+' · '+dollars(max).replace(/^\+/, ''):zero?'H = 0':'CHỜ DỮ LIỆU',n,peak&&max>0?'#f6c85f':'#9aaabb');
+  // Compact header: detailed source/price times and MAX stay in hedgeSummary.
+  const shortStatus=ref.live?(sensitivity?'MỚI':'LIVE'):!ref.stamp?'CHỜ':
+    ref.sourceStatus==='BẢN LƯU'?'LƯU':ref.spotEstimated?'TRỤC TC':
+      ref.sourceStatus==='GEX TRỄ'?'TRỄ':ref.sourceFresh?'TC':'CŨ';
+  line(symbol+' · '+(sensitivity?'G-SENS 0DTE':'HEDGE 0DTE')+' · '+shortStatus,0,ref.live?'#9dddc9':'#ffb45b',true);
+  line('GEX '+(ref.stamp??'—')+' VN',1,'#afc6dc');
+  line(sensitivity?'↓0,1%        ↑0,1%':'Δ M15 '+pct(ref.move),2);
+  ctx.font='600 '+Math.max(8,font-1)+'px system-ui';
+  ctx.fillStyle=buy;ctx.fillText(sensitivity?'Xanh: MUA':'← MUA',x-half/2,3+3*font,Math.max(1,half-2));
+  ctx.fillStyle=sell;ctx.fillText(sensitivity?'Đỏ: BÁN':'BÁN →',x+half/2,3+3*font,Math.max(1,half-2));
   ctx.restore();
 }
 
