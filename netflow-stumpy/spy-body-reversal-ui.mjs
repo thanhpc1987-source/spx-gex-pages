@@ -96,7 +96,7 @@ export function bodyReversalPrimitive(chart,price){
     const last=state.last;
     if(!last)return;
     const currentX=xOf(last.time),currentY=yOf(last.value),logical=Number.isFinite(currentX)?scale.coordinateToLogical(currentX):null;
-    const end=logical===null?null:scale.logicalToCoordinate(logical+2);
+    const end=logical===null?null:scale.logicalToCoordinate(logical+(last.horizon??2));
     const color=colorOf(last);
     if([currentX,currentY,end].every(Number.isFinite)&&end>=0&&currentX<=width){
       strokePath([[currentX,currentY],[end,currentY]],color,{live:!!last.preview,strong:true});
@@ -110,7 +110,7 @@ export function bodyReversalPrimitive(chart,price){
     if(anchor!==last)dot(x,y,color,{live:!!anchor.preview,flip:true});
 
     // Keep the compact name beside its selected reversal point.
-    const label='ĐẢO V₂';ctx.font='700 '+(compact?10:11)+'px system-ui';ctx.textBaseline='middle';
+    const label=last.horizon===1?'ĐẢO V₂ · 1N':'ĐẢO V₂';ctx.font='700 '+(compact?10:11)+'px system-ui';ctx.textBaseline='middle';
     const boxWidth=ctx.measureText(label).width+25,boxHeight=compact?20:22;
     const rightLimit=width-boxWidth-8-(width>=800&&x>width*.75?180:0);
     const left=clamp(x-boxWidth-9,8,Math.max(8,rightLimit));

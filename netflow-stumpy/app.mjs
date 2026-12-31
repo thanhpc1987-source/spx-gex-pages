@@ -36,8 +36,8 @@ import {CurrentOiLoader} from './oi-current.mjs?v=20261106-oi-live1';
 
 
 
-import {bodyReversalCache} from './spy-body-reversal.mjs?v=20261231-hedge-dao-h1';
-import {bodyReversalPrimitive} from './spy-body-reversal-ui.mjs?v=20261124-v2-last2';
+import {bodyReversalCache,REVERSAL_MODEL} from './spy-body-reversal.mjs?v=20261231-dao-onebar1';
+import {bodyReversalPrimitive} from './spy-body-reversal-ui.mjs?v=20261231-dao-onebar1';
 const daoV2Cache=bodyReversalCache();
 import {reversalTradePrimitive} from './spy-body-reversal-display.mjs?v=20261231-hedge-dao-h1';
 let daoV2Layer,daoV2Stats,daoV2Trades;
@@ -915,9 +915,11 @@ function render(fit=false){
   const daoV2Source=symbol==='SPYUSDT'&&['15m','1h'].includes(interval);
   const daoV2On=Boolean($('dao-v2-toggle')?.checked)&&daoV2Source;
   const daoV2State=daoV2Source&&(daoV2On||daoV2Stats?.needsContext())?daoV2Cache.get(cache?.SPYUSDT??[],new Map(),{now:cache?.serverTime??Date.now(),adaptive:false,step}):{points:[],last:null};
-  daoV2Stats?.setContext({active:daoV2Source,waitingH1:false,step,frame:interval==='1h'?'H1':'M15',bars:cache?.SPYUSDT??[],bodyRows:bodyVolumeRows,points:daoV2State.points,now:cache?.serverTime??Date.now(),source:'SPY V thân nến '+(interval==='1h'?'H1':'M15')+' · EWMA cố định · α 0,2929'});
+  daoV2Stats?.setContext({active:daoV2Source,waitingH1:false,step,frame:interval==='1h'?'H1':'M15',bars:cache?.SPYUSDT??[],bodyRows:bodyVolumeRows,points:daoV2State.points,now:cache?.serverTime??Date.now(),source:'SPY V thân nến '+(interval==='1h'?'H1':'M15')+' · Đảo 1 nến · ATR8/14 + P85 theo hướng'});
   daoV2Layer?.setData(daoV2State,daoV2On);
   $('chart').dataset.daoV2=daoV2On?'active':'off';
+  $('chart').dataset.daoV2Model=REVERSAL_MODEL;
+  $('chart').dataset.daoV2Horizon='1';
   $('chart').dataset.daoV2Points=String(daoV2State.points.length);
   $('chart').dataset.daoV2Preview=String(Boolean(daoV2State.preview));
   $('chart').dataset.daoV2NoNearby=String(daoV2On&&!daoV2State.last);
@@ -1314,7 +1316,7 @@ if(init()){
   spyBodyToggle.onchange=()=>render(false);
   const daoV2Label=document.createElement('label'),daoV2Toggle=document.createElement('input');
   daoV2Toggle.id='dao-v2-toggle';daoV2Toggle.type='checkbox';daoV2Toggle.checked=true;
-  daoV2Label.title='ĐẢO V₂: tìm nghiệm đảo dấu thật sau hai nến của khung M15/H1 đang xem theo đường giá liên tục từ Close. Nến đỏ phải vượt High, xanh phải vượt Low. Thử tỷ lệ hai thân 25/75, 50/50 và 75/25, giữ nghiệm gần nhất. Biên tìm theo P85 dao động hai nến quá khứ, tối đa 3 ATR; không có nghiệm gần thì ngắt nét, không ép giá. Chỉ dùng H1 đã biết. Mốc trên vàng, mốc dưới xanh lam; nến live dùng vòng rỗng và nét ngắn.';
+  daoV2Label.title='ĐẢO V₂ · 1 nến: giải giá đổi dấu SPY V ở nến kế tiếp của khung M15/H1. ATR thích ứng = 60% ATR8 + 40% ATR14; P85 dịch chuyển giá đóng cửa theo hướng đảo, chuẩn hóa bằng ATR tại nến trước. Trọng số P85 64/256 mẫu = 55/45, hệ số chặn 0,55–3; thiếu 32 mẫu dùng 1,5. Không có nghiệm trong biên thì ngắt nét. Nến LIVE là mốc xem trước, không xác nhận đảo chiều.';
   daoV2Label.append(daoV2Toggle,'ĐẢO V₂');spyBodyLabel.after(daoV2Label);
   daoV2Toggle.onchange=()=>render(false);
   const nfLabel=document.createElement('label'),nfInput=document.createElement('input'),nfWindow=document.createElement('select');

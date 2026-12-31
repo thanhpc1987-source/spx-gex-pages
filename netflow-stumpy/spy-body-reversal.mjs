@@ -80,38 +80,74 @@ export function solveBodyReversal(snapshot,bar,direction,{h1=null,maxDistance,st
   return best;
 }
 
-// Calibrate plausible two-bar excursions from outcomes already observed at
-// this anchor. Use the prior anchor's ATR so volatility spikes cannot shrink
-// their own historical standardized move. Missing candles reset this sample.
-function recordTwoBarMove(moves,trail,bar,atr,step){
-  const start=trail.at(-2),previous=trail.at(-1);
-  if(start&&previous&&bar.t-start.t===2*step&&start.atr>0){
-    const excursion=Math.max(Math.abs(bar.h-start.c),Math.abs(bar.l-start.c),Math.abs(previous.h-start.c),Math.abs(previous.l-start.c));
-    push(moves,excursion/start.atr,256);
+// Selected single-candle model. Legacy two-candle solver above remains
+// exported for comparison, not used by the deployed chart history.
+export const REVERSAL_MODEL='one-bar-directional-p85-v1';
+export function solveOneBarReversal(snapshot,bar,direction,{h1=null,maxDistance,step=STEP}={}){
+  if(!direction||!Number.isFinite(maxDistance)||maxDistance<=0)return null;
+  const anchor=direction<0?bar.h:bar.l;
+  if(!Number.isFinite(anchor)||anchor<=0||!Number.isFinite(bar.c)||bar.c<=0)return null;
+  if(direction>0)maxDistance=Math.min(maxDistance,bar.c*.99);
+  const minimum=Math.max(0,-direction*(anchor-bar.c));
+  if(minimum>maxDistance)return null;
+  const t=bar.t+step,session=sessionAt(t).session,known=h1&&t+step-h1.blockEnd<=3600000?h1:null;
+  const trial=distance=>advanceBodyState(cloneRaw(snapshot.raw),clonePools(snapshot.pools),{t,o:bar.c,c:bar.c-direction*distance,session},known).adjusted;
+  const reversed=v=>Number.isFinite(v)&&v*direction<0;
+  let low=minimum,high=minimum,result=trial(high);
+  if(!reversed(result)){
+    high=Math.min(maxDistance,Math.max(minimum+maxDistance/65536,bar.c*1e-9));
+    while(true){
+      result=trial(high);if(reversed(result))break;
+      if(high>=maxDistance)return null;
+      low=high;high=Math.min(maxDistance,minimum+2*(high-minimum));
+    }
+    for(let i=0;i<24;i++){const mid=(low+high)/2;if(reversed(trial(mid)))high=mid;else low=mid;}
+    result=trial(high);
   }
-  push(trail,{t:bar.t,c:bar.c,h:bar.h,l:bar.l,atr},2);
+  return {value:bar.c-direction*high,start:bar.c,anchor,reference:direction<0?'high':'low',distance:high,firstFraction:1,direction,first:result,second:null,horizon:1,model:REVERSAL_MODEL};
 }
-function moveBudget(ranges,moves,price){
+const directionalMoves=()=>({1:[],'-1':[]});
+const quantile=(values,p)=>{
+  const sorted=[...values].sort((a,b)=>a-b);
+  return sorted[Math.floor((sorted.length-1)*p)];
+};
+function atrReading(ranges,price){
   const atr=Math.max(sum(ranges)/ranges.length,price*1e-6);
-  const sorted=[...moves].sort((a,b)=>a-b),p85=sorted.length>=32?sorted[Math.floor((sorted.length-1)*.85)]:2.5;
-  const multiplier=Math.max(1.25,Math.min(3,p85));
-  return {atr,moveLimit:Math.min(price*.25,atr*multiplier)};
+  const tail=ranges.slice(-8),atr8=Math.max(sum(tail)/tail.length,price*1e-6);
+  return {atr,atr8,atrBlend:.6*atr8+.4*atr};
+}
+// At closed bar t, the previous anchor's one-bar close excursion is known
+// and can enter its own sign's pool. Normalize by PREVIOUS blended ATR.
+function recordDirectionalMove(moves,trail,bar,atrBlend,direction,step){
+  const a=trail.at(-1);
+  if(a&&a.t+step===bar.t&&a.direction&&a.atrBlend>0){
+    const excursion=Math.max(0,-a.direction*(bar.c-a.c));
+    push(moves[a.direction],excursion/a.atrBlend,256);
+  }
+  push(trail,{t:bar.t,c:bar.c,atrBlend,direction},1);
+}
+function moveBudget(ranges,moves,price,direction){
+  const reading=atrReading(ranges,price),pool=moves[direction]??[];
+  const recent=pool.slice(-64);
+  const p85=pool.length>=32?.55*quantile(recent,.85)+.45*quantile(pool,.85):1.5;
+  const multiplier=Math.max(.55,Math.min(3,p85));
+  return {...reading,moveLimit:Math.min(price*.25,reading.atrBlend*multiplier),multiplier,quantileSamples:pool.length,calibrated:pool.length>=32};
 }
 
 function closedReversalHistory(bars,states=new Map(),{now=Date.now(),adaptive=false,step=STEP}={}){
   const closed=bars.filter(b=>b.t+step<=now),schedule=adaptive?h1VolumeAlphaSchedule(closed,states,{step,now}):new Map();
   const confirmed=adaptive?[...states.values()].filter(s=>!s.preview&&Number.isFinite(s.blockEnd)).sort((a,b)=>a.blockEnd-b.blockEnd):[];
-  const points=[],ranges=[],moves=[],trail=[],snapshot=createBodyState();
+  const points=[],ranges=[],moves=directionalMoves(),trail=[],snapshot=createBodyState();
   let previous=null,lastSign=0,segment=0,trend=0,cursor=0,known=null;
   for(const bar of closed){
-    if(previous!==null&&bar.t!==previous.t+step){snapshot.raw=rawState();ranges.length=0;moves.length=0;trail.length=0;lastSign=0;segment++;trend++;}
-    if(bar.sourceComplete===false||![bar.o,bar.c,bar.h,bar.l].every(Number.isFinite)||bar.c<=0){snapshot.raw=rawState();ranges.length=0;moves.length=0;trail.length=0;lastSign=0;previous=null;segment++;trend++;continue;}
+    if(previous!==null&&bar.t!==previous.t+step){snapshot.raw=rawState();ranges.length=0;moves[1].length=0;moves[-1].length=0;trail.length=0;lastSign=0;segment++;trend++;}
+    if(bar.sourceComplete===false||![bar.o,bar.c,bar.h,bar.l].every(Number.isFinite)||bar.c<=0){snapshot.raw=rawState();ranges.length=0;moves[1].length=0;moves[-1].length=0;trail.length=0;lastSign=0;previous=null;segment++;trend++;continue;}
     while(cursor<confirmed.length&&confirmed[cursor].blockEnd<bar.t+step)known=confirmed[cursor++];
     const reading=advanceBodyState(snapshot.raw,snapshot.pools,bar,schedule.get(bar.t)),direction=Math.sign(reading.adjusted??0);
     push(ranges,Math.max(bar.h-bar.l,previous?Math.abs(bar.h-previous.c):0,previous?Math.abs(bar.l-previous.c):0),14);
-    recordTwoBarMove(moves,trail,bar,sum(ranges)/ranges.length,step);
-    const budget=moveBudget(ranges,moves,bar.c);
-    const result=direction?solveBodyReversal(snapshot,bar,direction,{step,h1:known,maxDistance:budget.moveLimit}):null;
+    recordDirectionalMove(moves,trail,bar,atrReading(ranges,bar.c).atrBlend,direction,step);
+    const budget=moveBudget(ranges,moves,bar.c,direction);
+    const result=direction?solveOneBarReversal(snapshot,bar,direction,{step,h1:known,maxDistance:budget.moveLimit}):null;
     const flip=Boolean(direction&&lastSign&&direction!==lastSign);
     if(flip)trend++;
     if(direction)lastSign=direction;
@@ -130,18 +166,17 @@ function withLivePreview(value,bars,states,{now=Date.now(),adaptive=false,step=S
   const noPreview=()=>({points:value.points,last:null,preview:null});
   if(bar.sourceComplete===false||![bar.o,bar.c,bar.h,bar.l].every(Number.isFinite)||bar.c<=0)return noPreview();
   const context=value.context,snapshot={raw:cloneRaw(context.snapshot.raw),pools:clonePools(context.snapshot.pools)};
-  let ranges=[...context.ranges],moves=[...context.moves],trail=[...context.trail],segment=context.segment,trend=context.trend,lastSign=context.lastSign,previous=context.previous;
-  if(previous&&bar.t!==previous.t+step){snapshot.raw=rawState();ranges=[];moves=[];trail=[];previous=null;lastSign=0;segment++;trend++;}
+  let ranges=[...context.ranges],moves={1:[...context.moves[1]],'-1':[...context.moves[-1]]},trail=[...context.trail],segment=context.segment,trend=context.trend,lastSign=context.lastSign,previous=context.previous;
+  if(previous&&bar.t!==previous.t+step){snapshot.raw=rawState();ranges=[];moves=directionalMoves();trail=[];previous=null;lastSign=0;segment++;trend++;}
   const currentH1=adaptive?h1VolumeAlphaSchedule([bar],states,{step,now}).get(bar.t):null;
   const reading=advanceBodyState(snapshot.raw,snapshot.pools,bar,currentH1),direction=Math.sign(reading.adjusted??0);
   if(!direction)return noPreview();
   push(ranges,Math.max(bar.h-bar.l,previous?Math.abs(bar.h-previous.c):0,previous?Math.abs(bar.l-previous.c):0),14);
-  recordTwoBarMove(moves,trail,bar,sum(ranges)/ranges.length,step);
-  const budget=moveBudget(ranges,moves,bar.c);
-  // A current H1 preview may color this live candle; it cannot be assumed
-  // confirmed for either of the two hypothetical future candles.
+  // Live ATR can move, but an incomplete candle must not enter the empirical quantile pool.
+  const budget=moveBudget(ranges,moves,bar.c,direction);
+  // Only confirmed H1 state can be used for the hypothetical next candle.
   const known=adaptive?[...states.values()].filter(s=>!s.preview&&Number.isFinite(s.blockEnd)&&s.blockEnd<now).sort((a,b)=>a.blockEnd-b.blockEnd||a.t-b.t).at(-1):null;
-  const result=solveBodyReversal(snapshot,bar,direction,{step,h1:known,maxDistance:budget.moveLimit});
+  const result=solveOneBarReversal(snapshot,bar,direction,{step,h1:known,maxDistance:budget.moveLimit});
   if(!result)return noPreview();
   const preview={time:bar.t/1000,...result,...budget,segment,trend:trend+Number(Boolean(lastSign&&direction!==lastSign)),flip:Boolean(lastSign&&direction!==lastSign),knownAt:now,preview:true};
   return {points:value.points,last:preview,preview};
