@@ -12,7 +12,7 @@ import {mountGex} from './gex-ui-pair.mjs?v=20270101-wlr45-hedge-label1';
 let gexLayer;let gexFlowState={};
 import {clusterTakerNf,nfOiWeights} from './cluster-taker-nf.mjs?v=20261231-spx-nf1';
 import {nfAbsorption} from './nf-absorption.mjs?v=20270101-spx-nf-abs2';
-let nfAbsorptionMap=new Map();
+let nfAbsorptionMap=new Map(),nfAbsorptionMarkers;
 import {ny as nfNy,tradingDay,closeMinute} from './rth-structure.mjs';
 import {clusterCandleBody} from './cluster-candle-body.mjs?v=20261218-candle-body-live2';
 let takerNfClusterRows=[],compositePaneRows=[],spyCumRuns=[],spyCumOptions,spyCumPoints=[],spyCumBars=null,spyCumStep=null,nfOiWeightMap=new Map();
@@ -451,6 +451,7 @@ function init(){
   const absInput=document.createElement('input');absInput.id='nf-absorption-toggle';absInput.type='checkbox';absInput.hidden=true;absInput.checked=readChartSetup()?.controls?.['nf-absorption-toggle']!==false;
   const absButton=document.createElement('button');absButton.type='button';absButton.id='nf-absorption-mode';absButton.append(absInput,document.createElement('span'));nfOiButton.after(absButton);
   absButton.title='NF hấp thụ SPY M15/H1 RTH đã đóng · cyan: hấp thụ bán; cam: hấp thụ mua. Cột riêng = −NF gốc từng nến, cùng pane và USDT. Tô nhạt cột C Taker NF tương ứng, giữ độ cao gốc.';
+  absButton.title+=' Hình vuông cùng màu trên chart SPY: cyan dưới đáy nến hấp thụ bán, cam trên đỉnh nến hấp thụ mua; không thay đổi thang giá.';
   absButton.onclick=()=>{absInput.checked=!absInput.checked;try{const saved=readChartSetup()??{version:1,controls:{}};localStorage.setItem(SETUP_STORAGE_KEY,JSON.stringify({...saved,controls:{...saved.controls,'nf-absorption-toggle':absInput.checked}}));}catch{}render(false);};
   const stripInput=document.createElement('input');stripInput.id='h1-color-strip-toggle';stripInput.type='checkbox';stripInput.hidden=true;stripInput.checked=readChartSetup()?.controls?.['h1-color-strip-toggle']!==false;
   const stripButton=document.createElement('button');stripButton.id='h1-color-strip-mode';stripButton.type='button';
@@ -504,6 +505,8 @@ function init(){
   // Restore the saved proportional split once; later resizes follow the chart's stretch factors.
   if(!restorePaneHeightRatios(chart,mergedFlowRatios(readChartSetup()?.paneHeightRatios)))restorePaneHeightRatios(chart,[.76,.24]);
   marks=L.createSeriesMarkers(price,[]);
+  // Independent price markers: no changes to session markers or WLR price scaling.
+  nfAbsorptionMarkers=L.createSeriesMarkers(price,[],{autoScale:false,zOrder:'top'});
   mountEsCrosshair({chart,price,host:$('chart'),symbolControl:$('symbol'),settingsTools,getCurrentSpy:()=>isChartLive()&&$('symbol').value==='SPYUSDT'?rows.SPYUSDT?.at(-1)?.c:null});
   chart.subscribeCrosshairMove(p=>{if(!p.sourceEvent)return;inspectedTime=p.time?p.time*1000:null;showTooltip(inspectedTime??rows[$('symbol').value]?.at(-1)?.t);});
   $('chart').addEventListener('pointerleave',()=>{inspectedTime=null;showTooltip(rows[$('symbol').value]?.at(-1)?.t);});
@@ -1258,7 +1261,20 @@ function showTooltip(t){
   const nodes=text.filter(Boolean).map(value=>{const div=document.createElement('div');div.textContent=value;return div;});
   $('tooltip').replaceChildren(...nodes);
 }
+function updateNfAbsorptionMarkers(){
+  const enabled=$('composite').checked&&$('symbol').value==='SPYUSDT'&&['15m','1h'].includes($('interval').value)&&Boolean($('nf-absorption-toggle')?.checked);
+  const points=enabled?(rows.SPYUSDT??[]).flatMap(b=>{
+    const a=nfAbsorptionMap.get(b.t);if(!a)return [];
+    return [{time:b.t/1000,position:a.direction>0?'belowBar':'aboveBar',shape:'square',color:a.color,size:.85}];
+  }):[];
+  setMarkers(nfAbsorptionMarkers,points);
+  $('chart').dataset.nfAbsorptionPriceMarkers=String(points.length);
+  $('chart').dataset.nfAbsorptionPriceMarkerMode=enabled?'on':'off';
+  $('chart').dataset.nfAbsorptionPriceMarkerShape='square';
+  $('chart').dataset.nfAbsorptionPriceMarkerSides='buy-below;sell-above';
+}
 function toggle(){
+  updateNfAbsorptionMarkers();
   updateNfSmoothReadout(inspectedTime);
   
   scheduleAbaBandColors();
