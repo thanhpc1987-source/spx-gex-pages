@@ -1,7 +1,7 @@
 import {mountEsCrosshair} from './es-crosshair.mjs?v=20270101-wlr45-hedge-label1';
 import {shapeWlrBands,priorBandAtr,wlrBandPlotData} from './wlr-band-shape.mjs?v=20261129-body-div1';
-import {mountWlrBandShape} from './wlr-band-shape-ui.mjs?v=20270101-wlr-45-lock1';
-import {WLR_ANGLE_MODE,renkoHistoryStart,angleBandSegments,mountWlrAngleBands} from './wlr-band-angle.mjs?v=20270101-wlr-45-lock1';
+import {mountWlrBandShape} from './wlr-band-shape-ui.mjs?v=20270101-wlr45-hedge-mode2';
+import {WLR_ANGLE_MODE,renkoHistoryStart,angleBandSegments,mountWlrAngleBands} from './wlr-band-angle.mjs?v=20270101-wlr45-hedge-mode2';
 let wlrBandShapeControl,wlrAngleLayer,chartSource,renkoInputs;
 let candleRenderInputs;
 import {mountSpyBodyDivergence} from './spy-body-divergence-ui.mjs?v=20261231-spx-nf1';
@@ -429,12 +429,12 @@ function init(){
   const settingsTools=settings.querySelector('.chart-settings-tools');
   let bandStorage=null;try{bandStorage=globalThis.localStorage;}catch{}
   wlrBandShapeControl=mountWlrBandShape({document,storage:bandStorage,onChange:()=>updateAbaBandColors()});
-  SETUP_CONTROL_IDS.push('wlr-band-shape','wlr-angle-reference','wlr-renko-brick-mode','wlr-renko-brick-atr');
+  SETUP_CONTROL_IDS.push('wlr-band-shape','wlr-angle-reference','wlr-renko-brick-mode','wlr-renko-brick-atr','wlr-angle-lock-price-v2');
   chart=L.createChart($('chart'),{autoSize:true,layout:{background:{type:'solid',color:'#0e1726'},textColor:'#91a5bd',fontSize:12,attributionLogo:true},grid:{vertLines:{color:'#1a283a'},horzLines:{color:'#1a283a'}},crosshair:{mode:L.CrosshairMode.Normal,doNotSnapToHiddenSeriesIndices:true,vertLine:{visible:true,labelVisible:true},horzLine:{visible:true,labelVisible:true}},timeScale:{timeVisible:true,secondsVisible:false,rightOffsetPixels:96,barSpacing:6,minBarSpacing:.5,lockVisibleTimeRangeOnResize:true},rightPriceScale:{autoScale:true,minimumWidth:64,tickMarkDensity:2.5},handleScroll:{mouseWheel:true,pressedMouseMove:true,horzTouchDrag:true,vertTouchDrag:false},handleScale:{mouseWheel:true,pinch:true,axisPressedMouseMove:{time:true,price:true},axisDoubleClickReset:{time:true,price:true}},kineticScroll:{touch:true,mouse:false},localization:{locale:'vi-VN',timeFormatter:t=>new Date(t*1000).toLocaleString('en-US',{timeZone:'America/New_York',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'})}});
   applyResponsiveChartOptions();
   price=chart.addSeries(L.CandlestickSeries,{title:'',priceFormat:{type:'price',precision:1,minMove:.1},priceLineVisible:true,priceLineColor:'#36ddbd',priceLineWidth:1,priceLineStyle:L.LineStyle.Dashed,lastValueVisible:true,borderVisible:false},0);
   price.priceScale().applyOptions({scaleMargins:{top:.1,bottom:.18}});
-  wlrAngleLayer=mountWlrAngleBands({chart,price});
+  wlrAngleLayer=mountWlrAngleBands({chart,price,host:$('chart')});
   priceWedgeLayer=mountPriceWedges({chart,price,actions:settingsTools,host:$('chart')});
   $('chart').dataset.priceChartStyle='CANDLES';
   stopBreakLayer=mountStopBreaks({chart,price,host:$('chart')});
@@ -451,6 +451,10 @@ function init(){
   const stripLabel=document.createElement('span');stripLabel.id='h1-color-strip-label';stripButton.append(stripInput,stripLabel);
   stripButton.title='Chỉ bật/tắt dải ô màu H1/H4 ở mép trên pane C Taker NF dưới cùng. Không đổi màu nến, điểm H1, SPY V hoặc C Taker NF.';
   nfOiButton.after(stripButton);
+  const wlrProjection=document.createElement('button');wlrProjection.type='button';wlrProjection.id='wlr-projection-mode';wlrProjection.hidden=true;wlrProjection.textContent='WLR: 45°';
+  wlrProjection.title='Đổi giữa 45° trên màn hình và khóa mức giá biên. Hai chế độ không thể đồng thời đúng khi zoom độc lập hai trục.';
+  wlrProjection.onclick=()=>wlrBandShapeControl.toggleProjection();
+  stripButton.after(wlrProjection);
   stripButton.addEventListener('click',()=>{
     stripInput.checked=!stripInput.checked;
     try{const saved=readChartSetup()??{version:1,controls:{}};localStorage.setItem(SETUP_STORAGE_KEY,JSON.stringify({...saved,controls:{...saved.controls,'h1-color-strip-toggle':stripInput.checked}}));}catch{}
@@ -646,7 +650,16 @@ function updateAbaBandColors(){
     const color=bandColor(field,row);
     return color==='rgba(145,165,189,.35)'?'rgba(145,165,189,.82)':color;
   };
-  wlrAngleLayer?.update(angle,angleColor);
+  const lockPrice=$('wlr-angle-lock-price-v2')?.checked===true;
+  const projectionButton=$('wlr-projection-mode');
+  if(projectionButton){
+    projectionButton.hidden=!(angleMode&&visible);
+    projectionButton.style.display=angleMode&&visible?'':'none';
+    projectionButton.textContent=lockPrice?'WLR: KHÓA GIÁ':'WLR: 45°';
+    projectionButton.setAttribute('aria-pressed',String(lockPrice));
+  }
+  wlrAngleLayer?.update(angle,angleColor,lockPrice);
+  $('chart').dataset.wlrAngleProjection=lockPrice?'fixed-price':'screen-45';
   const context=[$('symbol').value,$('interval').value,$('wlr-soft-colors').checked,mode,wlrBandColors,followSpyV,inverseMode,inverseThreshold].join('|');
   for(const [name,field] of [['priceUpper','upper'],['priceLower','lower']]){
     const color=angleMode?()=> 'rgba(145,165,189,.42)':r=>bandColor(field,r);
@@ -1339,7 +1352,7 @@ if(init()){
   setupChartActions();
   const actions=document.querySelector('.chart-actions');
   actions.prepend($('fullscreen'),$('chart-history'),$('live-indicator'),$('spyusdt-session-change'),$('chart-frame-switch'));
-  $('chart-save').after($('h1-color-strip-mode'));
+  $('chart-save').after($('h1-color-strip-mode'),$('wlr-projection-mode'));
 
   const chartCard=document.querySelector('.chart-card');
   const chartNotes=document.createElement('details');chartNotes.id='chart-notes';const notesSummary=document.createElement('summary');notesSummary.textContent='Giải thích và trạng thái chỉ báo';chartNotes.append(notesSummary);chartCard.after(chartNotes);

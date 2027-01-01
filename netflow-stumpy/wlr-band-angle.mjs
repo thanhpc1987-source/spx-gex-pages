@@ -387,10 +387,39 @@ export function projectAngleBands(model, timeToX, priceToY) {
   });
 }
 
-export function mountWlrAngleBands({chart, price}) {
-  let groups = [], bandColor = null;
+
+// Fixed-price projection: interpolate the original, fitted prices. No pixel
+// refit, so autoscale, zoom and pan cannot change a historical rail's price.
+export function projectPriceBands(model,timeToX,priceToY) {
+  if (!model?.geometry||!model.points?.length) return [];
+  const x=model.points.map(row=>timeToX(row.t/1000));
+  const first=x.findIndex(finite),last=x.findLastIndex(finite);
+  if (first<0||last<=first) return [];
+  const spacing=(x[last]-x[first])/(last-first);
+  if (!(spacing>0)) return [];
+  for(let i=0;i<x.length;i++) if(!finite(x[i]))x[i]=x[first]+(i-first)*spacing;
+  return model.geometry.segments.flatMap(s=>{
+    const start=Math.max(s.start,model.visibleStart??0),end=s.end;
+    if(start>=end)return [];
+    const f=(start-s.start)/(end-s.start);
+    const u1=priceToY(s.resistanceFrom+(s.resistanceTo-s.resistanceFrom)*f),u2=priceToY(s.resistanceTo);
+    const l1=priceToY(s.supportFrom+(s.supportTo-s.supportFrom)*f),l2=priceToY(s.supportTo);
+    if(![u1,u2,l1,l2,x[start],x[end]].every(finite))return [];
+    return [{...s,start,x1:x[start],x2:x[end],upper:{y1:u1,y2:u2},lower:{y1:l1,y2:l2}}];
+  });
+}
+
+export function mountWlrAngleBands({chart, price, host}) {
+  let groups = [], bandColor = null, lockPrice = false;
   const primitive = new SpectrumPrimitive(({context, mediaSize}) => {
+    const dataset = host?.dataset;
+    if (dataset) {
+      dataset.wlrAngleRenderMode = lockPrice ? 'fixed-price' : 'screen-45';
+      dataset.wlrAngleMeasuredLegs = '0';
+      dataset.wlrAngleMaxError = '';
+    }
     if (!groups.length) return;
+    let measured = 0, maxError = 0;
     const scale = chart.timeScale();
     const timeToX = time => scale.timeToCoordinate(time);
     const priceToY = value => price.priceToCoordinate(value);
@@ -403,7 +432,7 @@ export function mountWlrAngleBands({chart, price}) {
     for (const model of groups) {
       const left = timeToX(model.points[model.visibleStart ?? 0].t / 1000), right = timeToX(model.points.at(-1).t / 1000);
       if (!finite(left) || !finite(right) || left > mediaSize.width || right < 0) continue;
-      for (const segment of projectAngleBands(model, timeToX, priceToY)) {
+      for (const segment of (lockPrice ? projectPriceBands : projectAngleBands)(model, timeToX, priceToY)) {
         context.setLineDash(segment.confirmedAt === null ? [5, 4] : []);
         const row = model.points[Math.min(segment.end, model.closed - 1)];
         for (const field of ['upper', 'lower']) {
@@ -413,14 +442,26 @@ export function mountWlrAngleBands({chart, price}) {
           context.moveTo(segment.x1, y1);
           context.lineTo(segment.x2, y2);
           context.stroke();
+          if (segment.x2 > segment.x1 && segment.x2 >= 0 && segment.x1 <= mediaSize.width &&
+              Math.max(y1,y2) >= 0 && Math.min(y1,y2) <= mediaSize.height) {
+            const actual = Math.atan2(y1-y2,segment.x2-segment.x1)*180/Math.PI;
+            maxError = Math.max(maxError,Math.abs(actual-segment.direction*45));
+            measured++;
+          }
         }
       }
+    }
+    if (dataset) {
+      dataset.wlrAngleMeasuredLegs = String(measured);
+      dataset.wlrAngleMaxError = measured ? maxError.toFixed(8) : '';
     }
   });
   price.attachPrimitive(primitive);
   return {
-    update(next, color) {
-      if (!next.length && !groups.length) return;
+    update(next, color, fixedPrice=false) {
+      const changed = lockPrice !== fixedPrice;
+      lockPrice = fixedPrice;
+      if (!next.length && !groups.length && !changed) return;
       groups = next;
       bandColor = color;
       primitive.redraw();
